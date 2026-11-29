@@ -215,7 +215,7 @@ describe('ImportService.commit — LIVE sales (sales_entry:sales — IMP-013)', 
     // ONE ROW = ONE SALE, with every listed product type as an item.
     expect(dto.items).toEqual([{ product_id: 'p-int' }, { product_id: 'p-tv' }]);
     expect(dto.customer_name).toBe('Jane Doe');
-    expect(opts).toEqual({ importBatchId: 'b1' }); // provenance (IMP-008)
+    expect(opts).toEqual({ importBatchId: 'b1', importWarnings: [] }); // provenance (IMP-008) + no warnings
     expect(tx.sale.create).not.toHaveBeenCalled(); // the handler itself writes no sale row
   });
 
@@ -635,12 +635,35 @@ describe('LIVE sales from a VF/CTI bill sheet (2026-11-28)', () => {
     expect(String(r.mapped_data.product_types).split(',').sort()).toEqual(['internet', 'tv']); // flags, not "MDU"
   });
 
-  it('a product the client does not have is an error naming it', async () => {
+  const stageVf = (service: ImportService) =>
+    service.stage({ buffer: Buffer.from(''), originalname: 'vf.csv', mimetype: 'text/csv', size: 1 } as never, { source_type: 'sales_entry', import_type: 'sales' } as never, user);
+
+  it('an unknown plan is IMPORTED with the default product and a warning (2026-11-30)', async () => {
     const { service, prisma } = arrange([row({ Product: 'Fibre 9gig' })]);
-    await service.stage({ buffer: Buffer.from(''), originalname: 'vf.csv', mimetype: 'text/csv', size: 1 } as never, { source_type: 'sales_entry', import_type: 'sales' } as never, user);
+    await stageVf(service);
+    const [r] = stagedRows(prisma);
+    expect(r.match_status).toBe('matched');
+    expect(r.issue).toMatch(/Product: "Fibre 9gig" is not one of VF's products, so the default product was used\./);
+    expect(r.mapped_data.product_name ?? null).toBeNull();
+    expect(r.mapped_data.__import_warnings).toHaveLength(1);
+  });
+
+  it('a TV the client has no product for is left off, and the sale still imports', async () => {
+    const { service, prisma } = arrange([row()]);
+    prisma.product.findMany.mockResolvedValue([{ client_id: 'c1', product_type: 'internet', name: 'Fibre 1gig/2.5gig' }]);
+    await stageVf(service);
+    const [r] = stagedRows(prisma);
+    expect(r.match_status).toBe('matched');
+    expect(r.mapped_data.product_types).toBe('internet');
+    expect(r.issue).toMatch(/VF has no tv product, so tv was left off this sale/);
+  });
+
+  it('a row with no internet left is skipped with the reason (the minimum)', async () => {
+    const { service, prisma } = arrange([row({ Product: 'Drop permit', Internet: 'FALSE', TV: 'FALSE' })]);
+    await stageVf(service);
     const [r] = stagedRows(prisma);
     expect(r.match_status).toBe('error');
-    expect(r.issue).toBe('Product: "Fibre 9gig" is not one of VF\'s active products. Add it under Clients, or fix the name.');
+    expect(r.issue).toMatch(/^Product types: no internet on this sale/);
   });
 });
 
@@ -707,5 +730,40 @@ describe('LIVE sales from a sales-app "sold report" (NLF, 2026-11-28)', () => {
     const [r] = staged(prisma);
     expect(r.match_status).toBe('error');
     expect(r.issue).toMatch(/matches more than one rep/);
+  });
+});
+
+describe('ImportService.commit — partial commit (2026-11-30)', () => {
+  const live = { client_code: 'VF', rep_code: 'RW-D-0001', product_types: 'internet', sale_date: '2026-07-06', customer_name: 'Jane Doe' };
+
+  it('applies usable rows, holds a live duplicate, skips the rest with its reason kept', async () => {
+    const { service, prisma, tx, sales } = make();
+    prisma.importBatch.findUnique.mockResolvedValue(
+      stagedBatch({
+        source_type: 'sales_entry',
+        client_id: null,
+        import_rows: [
+          { id: 'ok', row_number: 1, match_status: 'matched', issue: null, mapped_data: live },
+          { id: 'warn', row_number: 2, match_status: 'matched', issue: 'Product types: VF has no tv product, so tv was left off this sale. Add the product under Clients, then add it to the sale.', mapped_data: live },
+          { id: 'dup', row_number: 3, match_status: 'duplicate', issue: 'MPU ID: M1 is already entered.', mapped_data: { ...live, mpu_id: 'M1' } },
+          { id: 'bad', row_number: 4, match_status: 'error', issue: 'Rep: "Abdul Malak" was not found among active reps.', mapped_data: live },
+        ],
+      }),
+    );
+    await service.commit('b1', user);
+
+    expect(sales.createWithinTx).toHaveBeenCalledTimes(3); // ok + warn + the held duplicate
+    const updates = tx.importRow.update.mock.calls.map((c) => c[0] as { where: { id: string }; data: Record<string, unknown> });
+    expect(updates.find((u) => u.where.id === 'bad')?.data).toEqual({ match_status: 'ignored' }); // issue kept
+    expect(String(updates.find((u) => u.where.id === 'dup')?.data.issue)).toMatch(/held in Sales, Needs review/);
+    expect(tx.importBatch.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'committed' }) }));
+  });
+
+  it('refuses only when nothing at all can be imported, saying why', async () => {
+    const { service, prisma } = make();
+    prisma.importBatch.findUnique.mockResolvedValue(
+      stagedBatch({ source_type: 'sales_entry', client_id: null, import_rows: [{ id: 'bad', row_number: 1, match_status: 'error', issue: 'x', mapped_data: live }] }),
+    );
+    await expect(service.commit('b1', user)).rejects.toThrow(/Nothing in this file can be imported/);
   });
 });

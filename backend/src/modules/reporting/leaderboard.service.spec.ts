@@ -61,3 +61,19 @@ describe('LeaderboardService.list (RPT-007 — counts only)', () => {
     expect(where.sale.status.in.sort()).toEqual(['entered', 'in_pay_run', 'paid', 'validated']);
   });
 });
+
+describe('LeaderboardService.list window (week-based, 2026-11-28)', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('counts the current Mon–Sun week by default, or the pay period on request', async () => {
+    jest.useFakeTimers({ now: new Date('2026-11-28T18:00:00Z') }); // Saturday in Winnipeg
+    const { service, prisma } = make([]);
+    const week = await service.list();
+    expect(week.window).toEqual({ range: 'week', from: '2026-11-23', to: '2026-11-29' });
+    const where = prisma.saleItem.findMany.mock.calls[0][0].where.sale.sale_date;
+    expect(where).toEqual({ gte: D('2026-11-23'), lte: D('2026-11-29') });
+
+    const period = await service.list('period');
+    expect(period.window).toEqual({ range: 'period', from: '2000-01-01', to: '2100-01-01' });
+  });
+});

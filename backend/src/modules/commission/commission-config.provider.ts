@@ -24,6 +24,9 @@ import {
 const isoDate = (date: Date): string => date.toISOString().slice(0, 10);
 const toDecimal = (value: { toString(): string }): Decimal => new Decimal(value.toString());
 
+/** Incentives are hidden by client decision (2026-11-28): nothing is paid while this is false. */
+export const INCENTIVES_ENABLED = false;
+
 @Injectable()
 export class CommissionConfigProvider {
   constructor(private readonly prisma: PrismaService) {}
@@ -84,7 +87,10 @@ export class CommissionConfigProvider {
     }
 
     // 3. Active incentives (the engine windows them per sale_date and applies both modes, threshold-relative).
-    const incentiveRows = await this.prisma.incentive.findMany({ where: { status: 'active' } });
+    // HIDDEN (App Review Feedback, "Remove incentives for now", 2026-11-28): the screen is gone, so none may
+    // be paid either, or an incentive nobody can see would still reach a pay run. The rows and the engine
+    // support are KEPT; re-enable by setting INCENTIVES_ENABLED back to true (same pattern as clawbacks, #6).
+    const incentiveRows = INCENTIVES_ENABLED ? await this.prisma.incentive.findMany({ where: { status: 'active' } }) : [];
     const incentives: IncentiveConfig[] = incentiveRows.map((i) => ({
       id: i.id,
       scopeClientId: i.scope_client_id,

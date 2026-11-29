@@ -61,10 +61,11 @@ export function useAdminDashboard(enabled = true) {
   });
 }
 
-export function useLeaderboard(enabled = true) {
+/** `range`: the Mon–Sun week (default, App Review Feedback 2026-11-28) or the current pay period. */
+export function useLeaderboard(enabled = true, range: 'week' | 'period' = 'week') {
   return useQuery({
-    queryKey: leaderboardKeys.list(),
-    queryFn: () => unwrap<Leaderboard>(api.GET('/v1/leaderboard')),
+    queryKey: leaderboardKeys.list(range),
+    queryFn: () => unwrap<Leaderboard>(api.GET('/v1/leaderboard', { params: { query: { range } } })),
     enabled,
   });
 }

@@ -20,7 +20,7 @@ export const targetKeys = {
 
 export const leaderboardKeys = {
   all: ['leaderboard'] as const,
-  list: () => ['leaderboard', 'list'] as const,
+  list: (range: 'week' | 'period' = 'week') => ['leaderboard', 'list', range] as const,
 };
 
 export const periodKeys = {

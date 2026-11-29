@@ -9,6 +9,7 @@ import { Plus } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, PageHeader, saleStatusLabel } from '../../../components/ui';
+import { ImportWarningsBanner } from '../components/ImportWarningsBanner';
 import { Can } from '../../../auth/Can';
 import { useCan } from '../../../auth/useCan';
 import { ExportMenu } from '../../../components/data/ExportMenu';
@@ -25,7 +26,7 @@ import { ExportHistory, ExportStatusLine } from '../components/SalesExportPanel'
 import type { ExportFormat } from '../../../lib/export/exportRows';
 import type { Sale, SaleStatus, SalesFilters } from '../sales.types';
 
-const FILTER_KEYS = ['status', 'rep_id', 'client_id', 'date_from', 'date_to', 'search'] as const;
+const FILTER_KEYS = ['status', 'rep_id', 'client_id', 'date_from', 'date_to', 'search', 'has_import_warnings'] as const;
 
 export default function SalesListPage() {
   const navigate = useNavigate();
@@ -49,6 +50,7 @@ export default function SalesListPage() {
       date_from: searchParams.get('date_from') ?? undefined,
       date_to: searchParams.get('date_to') ?? undefined,
       search: searchParams.get('search') ?? undefined,
+      has_import_warnings: searchParams.get('has_import_warnings') === 'true' ? 'true' : undefined,
     };
   }, [searchParams]);
 
@@ -120,6 +122,7 @@ export default function SalesListPage() {
     { header: 'City', value: (s) => s.city, pdf: false },
     { header: 'Province', value: (s) => s.province_state, pdf: false },
     { header: 'Postal code', value: (s) => s.postal_code, pdf: false },
+    { header: 'Phone', value: (s) => s.customer_phone ?? '', pdf: false },
   ];
 
   const exportFile = exportFilename({
@@ -161,6 +164,11 @@ export default function SalesListPage() {
         }
       />
       {canExport && <ExportStatusLine filters={filters} onlyNew={onlyNew} onOnlyNewChange={setOnlyNew} />}
+      <ImportWarningsBanner
+        active={filters.has_import_warnings === 'true'}
+        onShow={() => onChange({ has_import_warnings: 'true' })}
+        onClear={() => onChange({ has_import_warnings: undefined })}
+      />
       <SalesFilterBar filters={filters} onChange={onChange} />
       <SalesTable filters={filters} />
       {canExport && <ExportHistory />}

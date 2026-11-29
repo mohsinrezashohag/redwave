@@ -8,6 +8,7 @@
  */
 import { Banner, Card, Select } from '../../../components/ui';
 import { IssueGroupsBanner } from './IssueGroupsBanner';
+import { FileSummaryBanner } from './FileSummaryBanner';
 import styles from './import.module.css';
 import type { ImportPreview } from '../import.types';
 
@@ -21,7 +22,6 @@ interface Props {
 export function PreviewPanel({ preview, onSheetChange, busy }: Props) {
   const mapped = Object.entries(preview.mapping);
   const unmappedHeaders = preview.headers.filter((h) => !Object.values(preview.mapping).includes(h));
-  const blocked = preview.unmapped_required.length > 0 || preview.issue_groups.length > 0;
 
   const { clients, reps, products } = preview.will_create;
   const willCreateTotal = clients.length + reps.length + products.length;
@@ -35,6 +35,9 @@ export function PreviewPanel({ preview, onSheetChange, busy }: Props) {
 
   return (
     <Card title="Preview (nothing has been imported yet)">
+      {/* What's missing in this file, at the top (2026-11-30). Usable rows import; the rest is explained. */}
+      <FileSummaryBanner summary={preview.summary} />
+
       <div className={styles.previewGrid}>
         <div className={styles.previewStat}>
           <span className={styles.previewStatLabel}>Rows found</span>
@@ -42,11 +45,11 @@ export function PreviewPanel({ preview, onSheetChange, busy }: Props) {
         </div>
         <div className={styles.previewStat}>
           <span className={styles.previewStatLabel}>Would import</span>
-          <span className={styles.previewStatValue}>{preview.counts.matched ?? 0}</span>
+          <span className={styles.previewStatValue}>{preview.summary.counts.ready + preview.summary.counts.with_warnings + preview.summary.counts.held}</span>
         </div>
         <div className={styles.previewStat}>
-          <span className={styles.previewStatLabel}>Need attention</span>
-          <span className={styles.previewStatValue}>{preview.total_rows - (preview.counts.matched ?? 0)}</span>
+          <span className={styles.previewStatLabel}>Would skip</span>
+          <span className={styles.previewStatValue}>{preview.summary.counts.skipped}</span>
         </div>
         <div className={styles.previewStat}>
           <span className={styles.previewStatLabel}>Header row</span>
@@ -67,13 +70,6 @@ export function PreviewPanel({ preview, onSheetChange, busy }: Props) {
             disabled={busy}
           />
         </div>
-      )}
-
-      {preview.unmapped_required.length > 0 && (
-        <Banner tone="danger" title="Some required columns weren’t found">
-          No column matched: {preview.unmapped_required.map((f) => <code key={f}>{f}</code>).reduce((acc: React.ReactNode[], el, i) => (i === 0 ? [el] : [...acc, ', ', el]), [])}. Rename the
-          column in your file to match the template, or pick a saved mapping.
-        </Banner>
       )}
 
       {/* When the file uses one yes/no column per product type, say so — otherwise a row's products appear
@@ -137,14 +133,8 @@ export function PreviewPanel({ preview, onSheetChange, busy }: Props) {
         </Banner>
       )}
 
-      <IssueGroupsBanner groups={preview.issue_groups} />
-
-      {!blocked && (
-        <Banner tone="success" title="Looks good">
-          All {preview.total_rows} rows resolved cleanly. Staging will create the batch; you can still review
-          it before committing.
-        </Banner>
-      )}
+      {/* The rows that would be skipped, one entry per distinct reason. Informational: they don't block. */}
+      <IssueGroupsBanner groups={preview.issue_groups} blocking={false} />
 
       <p className={styles.previewNote}>
         Reading <strong>{preview.sheet ?? 'the file'}</strong>, headers on row {preview.header_row}.{' '}

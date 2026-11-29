@@ -70,6 +70,7 @@ export function SalesFilterBar({ filters, onChange }: SalesFilterBarProps) {
   if (filters.rep_id) chips.push({ label: `Rep: ${repName(filters.rep_id)}`, clear: () => onChange({ rep_id: undefined }) });
   if (filters.date_from) chips.push({ label: `From ${filters.date_from}`, clear: () => onChange({ date_from: undefined }) });
   if (filters.date_to) chips.push({ label: `To ${filters.date_to}`, clear: () => onChange({ date_to: undefined }) });
+  if (filters.has_import_warnings) chips.push({ label: 'Imported with missing data', clear: () => onChange({ has_import_warnings: undefined }) });
 
   return (
     <div className={styles.bar}>

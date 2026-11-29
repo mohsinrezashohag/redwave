@@ -2626,6 +2626,7 @@ paths:
                     - contract
                     - recruitment
                     - background_check
+                    - vendor_licence
                     - other
                 expires_on:
                   type: string
@@ -2683,6 +2684,7 @@ paths:
                     - contract
                     - recruitment
                     - background_check
+                    - vendor_licence
                     - other
       responses:
         "200":
@@ -3786,6 +3788,15 @@ paths:
           schema:
             example: 2026-01-31
             type: string
+        - name: has_import_warnings
+          required: false
+          in: query
+          description: Only sales an import created with data left empty, not yet checked
+            (2026-11-30).
+          schema:
+            type: string
+            enum:
+              - "true"
       responses:
         "200":
           description: ""
@@ -3959,6 +3970,15 @@ paths:
           description: Sale ID or customer name contains.
           schema:
             type: string
+        - name: has_import_warnings
+          required: false
+          in: query
+          description: Only sales an import left data empty on, not yet checked
+            (2026-11-30).
+          schema:
+            type: string
+            enum:
+              - "true"
       responses:
         "200":
           description: ""
@@ -4093,6 +4113,33 @@ paths:
         "422": *a144
       security: *a145
       summary: Validate a sale (entered → validated)
+      tags: *a146
+  /v1/sales/{id}/dismiss-import-warnings:
+    post:
+      description: Requires sales:edit. Clears the warnings an import left on the
+        sale. Scoped + audited; a repeat is a no-op.
+      operationId: SalesController_dismissImportWarnings_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SaleResponse"
+        "400": *a139
+        "401": *a140
+        "403": *a141
+        "404": *a142
+        "409": *a143
+        "422": *a144
+      security: *a145
+      summary: Mark an imported sale's missing data as checked (2026-11-30)
       tags: *a146
   /v1/sales/{id}/approve-duplicate:
     post:
@@ -7753,7 +7800,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ImportBatchResponse"
+                $ref: "#/components/schemas/ImportBatchDetailResponse"
         "400": *a299
         "401": *a300
         "403": *a301
@@ -8516,10 +8563,19 @@ paths:
       tags: *a338
   /v1/leaderboard:
     get:
-      description: Requires reports:view. Ranked by internet activation count for the
-        period — no earnings.
+      description: Requires reports:view. Ranked by approved internet activations,
+        pending beside it — no earnings. range=week (default, the Mon–Sun week)
+        or range=period (the current pay period).
       operationId: LeaderboardController_list_v1
-      parameters: []
+      parameters:
+        - name: range
+          required: false
+          in: query
+          schema:
+            enum:
+              - week
+              - period
+            type: string
       responses:
         "200":
           description: ""
@@ -12187,6 +12243,10 @@ components:
             returned as-is. — client meeting 2026-11-16
         postal_code:
           type: string
+        customer_phone:
+          type: string
+          example: (780) 581-7603
+          description: Customer phone, optional. Kept as written (max 30).
         mpu_id:
           type: string
           description: Client house ID, where supplied (some clients do not provide one).
@@ -12362,6 +12422,10 @@ components:
           type: string
         postal_code:
           type: string
+        customer_phone:
+          type: string
+          nullable: true
+          description: Customer phone, when given.
         mpu_id:
           type: string
           nullable: true
@@ -12430,6 +12494,12 @@ components:
           format: date-time
           nullable: true
           description: When the duplicate was approved.
+        import_warnings:
+          description: What an import left empty on this sale, one message each
+            (2026-11-30). Empty when none or checked.
+          type: array
+          items:
+            type: string
         edit_window_ends_on:
           type: string
           example: 2026-11-21
@@ -12455,6 +12525,7 @@ components:
         - city
         - province_state
         - postal_code
+        - customer_phone
         - mpu_id
         - is_greenfield
         - status
@@ -12466,6 +12537,7 @@ components:
         - duplicate_of_sale_id
         - duplicate_reason
         - duplicate_approved_at
+        - import_warnings
     SalePageResponse:
       type: object
       properties:
@@ -12544,6 +12616,12 @@ components:
         search:
           type: string
           description: Sale ID or customer name contains.
+        has_import_warnings:
+          type: string
+          enum:
+            - "true"
+          description: Only sales an import left data empty on, not yet checked
+            (2026-11-30).
     ExportSalesDto:
       type: object
       properties:
@@ -12686,6 +12764,10 @@ components:
           description: Province/territory or US state CODE.
         postal_code:
           type: string
+        customer_phone:
+          type: string
+          example: (780) 581-7603
+          description: Customer phone. An empty string clears it.
         activation_date:
           type: string
           example: 2026-01-15
@@ -14305,6 +14387,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PayRunLineResponse"
+        sales_with_import_warnings:
+          type: number
+          description: "Draft only: sales in this window an import left data empty on, not
+            yet checked (2026-11-30). 0 once paid."
       required:
         - id
         - kind
@@ -14325,6 +14411,7 @@ components:
         - executed_by
         - created_at
         - lines
+        - sales_with_import_warnings
     RunSaleItemResponse:
       type: object
       properties:
@@ -16338,6 +16425,99 @@ components:
       required:
         - column
         - key
+    ImportSummaryCountsResponse:
+      type: object
+      properties:
+        total:
+          type: number
+        ready:
+          type: number
+          description: Rows that import with nothing missing.
+        with_warnings:
+          type: number
+          description: Rows that import with something left empty (see each row).
+        held:
+          type: number
+          description: "Live-sales possible duplicates: imported held until approved."
+        skipped:
+          type: number
+          description: "Rows missing something required: not imported, listed in the error
+            report."
+      required:
+        - total
+        - ready
+        - with_warnings
+        - held
+        - skipped
+    ImportMissingColumnResponse:
+      type: object
+      properties:
+        field:
+          type: string
+        label:
+          type: string
+        accepts:
+          type: array
+          items:
+            type: string
+        message:
+          type: string
+      required:
+        - field
+        - label
+        - accepts
+        - message
+    ImportSetupValueResponse:
+      type: object
+      properties:
+        value:
+          type: string
+        rows:
+          type: number
+      required:
+        - value
+        - rows
+    ImportSetupGroupResponse:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum:
+            - client
+            - rep
+            - product
+            - plan
+            - product_type
+        title:
+          type: string
+        fix:
+          type: string
+        values:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportSetupValueResponse"
+      required:
+        - kind
+        - title
+        - fix
+        - values
+    ImportFileSummaryResponse:
+      type: object
+      properties:
+        counts:
+          $ref: "#/components/schemas/ImportSummaryCountsResponse"
+        missing_columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportMissingColumnResponse"
+        setup_needed:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportSetupGroupResponse"
+      required:
+        - counts
+        - missing_columns
+        - setup_needed
     ImportIssueGroupResponse:
       type: object
       properties:
@@ -16426,6 +16606,10 @@ components:
           type: array
           items:
             type: string
+        summary:
+          description: What's missing in this file (2026-11-30).
+          allOf:
+            - $ref: "#/components/schemas/ImportFileSummaryResponse"
         total_rows:
           type: number
         counts:
@@ -16452,6 +16636,7 @@ components:
         - headers
         - mapping
         - unmapped_required
+        - summary
         - total_rows
         - counts
         - issue_groups
@@ -16538,6 +16723,93 @@ components:
         - run_by
         - created_at
         - committed_at
+    ImportBatchDetailResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        source_file_url:
+          type: string
+        source_type:
+          type: string
+          enum: *a395
+        import_type:
+          type: string
+          enum: *a396
+        client_id:
+          type: string
+          nullable: true
+        field_mapping_id:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: *a397
+        total_rows:
+          type: number
+          example: 3
+        matched_rows:
+          type: number
+          example: 2
+        error_rows:
+          type: number
+          example: 1
+        reconcile_total:
+          type: string
+          nullable: true
+          example: "100.00"
+          description: Decimal string — operator-provided source total.
+        error_summary:
+          type: object
+          additionalProperties: *a398
+          nullable: true
+          description: Counts by classification (matched/unmatched/...).
+        applied_mapping:
+          type: object
+          additionalProperties: *a399
+          nullable: true
+          description: "The `{ systemField: sourceColumn }` mapping actually applied to
+            this batch."
+        create_missing:
+          type: boolean
+          description: Whether the batch may create referenced master data at commit.
+        run_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        committed_at:
+          type: string
+          format: date-time
+          nullable: true
+        import_rows:
+          description: Present on detail/stage/reconcile/commit; absent on the list.
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportRowResponse"
+        summary:
+          description: What's missing in this file, for the top of the review.
+          allOf:
+            - $ref: "#/components/schemas/ImportFileSummaryResponse"
+      required:
+        - id
+        - source_file_url
+        - source_type
+        - import_type
+        - client_id
+        - field_mapping_id
+        - status
+        - total_rows
+        - matched_rows
+        - error_rows
+        - reconcile_total
+        - error_summary
+        - applied_mapping
+        - create_missing
+        - run_by
+        - created_at
+        - committed_at
+        - summary
     RemapDto:
       type: object
       properties:
@@ -17486,6 +17758,24 @@ components:
         - name
         - report_type
         - columns
+    LeaderboardWindowResponse:
+      type: object
+      properties:
+        range:
+          type: string
+          enum:
+            - week
+            - period
+        from:
+          type: string
+          example: 2026-11-23
+        to:
+          type: string
+          example: 2026-11-29
+      required:
+        - range
+        - from
+        - to
     LeaderboardRowResponse:
       type: object
       properties:
@@ -17532,12 +17822,19 @@ components:
           type: object
           allOf:
             - $ref: "#/components/schemas/DashPeriodResponse"
+        window:
+          nullable: true
+          description: The dates counted (2026-11-28).
+          type: object
+          allOf:
+            - $ref: "#/components/schemas/LeaderboardWindowResponse"
         rankings:
           type: array
           items:
             $ref: "#/components/schemas/LeaderboardRowResponse"
       required:
         - period
+        - window
         - rankings
     SalesTargetResponse:
       type: object

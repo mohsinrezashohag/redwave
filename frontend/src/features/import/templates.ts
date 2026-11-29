@@ -136,6 +136,7 @@ export const TEMPLATES: TemplateDef[] = [
       f('province_state', 'Province/State', 'MB', '', 'Optional. A code (MB) or the full name (Manitoba). Shows as a dash when left blank.'),
       f('postal_code', 'Postal code', 'R3C 1A1', '', 'Optional. Shows as a dash when left blank.'),
       f('mpu_id', 'MPU ID', 'MPU-2001', '', 'Client house/unit identifier (also disambiguates the Sale ID).'),
+      f('customer_phone', 'Phone', '(204) 555-0123', '', 'Optional. The customer’s contact phone, kept as written.'),
       f('is_greenfield', 'Greenfield', 'false', 'false', 'true/false. Greenfield internet is paid the greenfield rate.'),
       f('status', 'Status', 'entered', 'validated', 'Optional. Every sale counts as soon as it is imported; a possible duplicate waits for review.'),
     ],

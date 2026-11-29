@@ -24,7 +24,7 @@ import { StorageService, UploadedFile } from '../../common/storage/storage.servi
 import { SalesService } from '../sales/sales.service';
 import { NOTIFICATION_EMITTER, NotificationEmitter } from '../../common/notifications/notification-emitter';
 import { applyMapping, RawRow } from './mapping.logic';
-import { cleanMappedRow } from './clean.logic';
+import { cleanMappedRow, invalidFields } from './clean.logic';
 import { suggestMapping } from './suggest-mapping.logic';
 import { fieldTypesFor, TARGET_FIELDS, targetKey } from './target-fields';
 import { dropUnusedRows, ParserService } from './parsing/parser.service';
@@ -58,7 +58,8 @@ import {
 import { detectProductTypeColumns, ProductTypeColumn, resolveRowProductTypes } from './product-columns.logic';
 import { CandidateSale, matchReportRow } from './sale-matching.logic';
 import { groupIssues, summariseIssues } from './group-issues.logic';
-import { evaluateGate } from './reconcile-gate.logic';
+import { planCommit } from './reconcile-gate.logic';
+import { summariseFile } from './file-summary.logic';
 import { applyBulkValidation } from './handlers/bulk-validation.handler';
 import { applyLiveSale } from './handlers/live-sales.handler';
 import { applyBillingRate } from './handlers/billing-rate.handler';
@@ -67,6 +68,7 @@ import { applyCommissionFlatRate } from './handlers/commission-config.handler';
 import { applyClient, applyHistoricalSale, applyProduct, applyRep } from './handlers/master.handlers';
 import { splitServiceAddress } from './address.logic';
 import { foldName } from './product-name.logic';
+import { IMPORT_WARNINGS_KEY, salvageLiveRow } from './salvage.logic';
 import { resolveClientRef, resolveRepRef } from './party-resolve.logic';
 import { quote, rowIssue } from './issue-format.logic';
 import { CreateImportDto } from './dto/create-import.dto';
@@ -174,6 +176,10 @@ function pairingKind(source: ImportSourceType, type: ImportType): Kind | null {
 
 const BATCH_INCLUDE = { import_rows: { orderBy: { row_number: 'asc' } } } as const;
 
+/** Shown on a live-sales row committed as a possible duplicate (held until an approver approves it). */
+const HELD_ON_COMMIT_NOTE =
+  'Sale: imported as a possible duplicate, so it is held in Sales, Needs review. It does not count and is not paid until approved.';
+
 /** How many cleaned+classified rows the dry run returns. Enough to eyeball; not a second copy of the file. */
 const PREVIEW_SAMPLE_ROWS = 10;
 
@@ -268,6 +274,15 @@ export class ImportService {
       mapping,
       /** Required system fields no column mapped to — the file is unusable until these are resolved. */
       unmapped_required: fields.filter((f) => f.required && !mapping[f.field]).map((f) => f.field),
+      // What's missing in this file, for the top of the review (2026-11-30).
+      // Product types can come from yes/no columns or a plan name instead of their own column.
+      summary: summariseFile({
+        rows,
+        liveSales: kind === 'bulk_sales',
+        fields,
+        mapping,
+        satisfied: typeColumns.length > 0 || mapping.product_name ? ['product_types'] : [],
+      }),
       total_rows: mappedRows.length,
       counts: this.summarise(rows),
       issue_groups: groupIssues(rows),
@@ -379,6 +394,21 @@ export class ImportService {
     });
   }
 
+  /** The batch plus "what's missing in this file" for the review screen. 2026-11-30 */
+  async detail(id: string) {
+    const batch = await this.findOne(id);
+    const fields = TARGET_FIELDS[targetKey(batch.source_type, batch.import_type)] ?? [];
+    const summary = summariseFile({
+      rows: batch.import_rows,
+      liveSales: pairingKind(batch.source_type, batch.import_type) === 'bulk_sales',
+      fields,
+      mapping: (batch.applied_mapping as Record<string, string> | null) ?? undefined,
+      // Staged rows already carry their resolved product types (from yes/no columns or a plan name).
+      satisfied: batch.import_rows.some((r) => (r.mapped_data as RawRow | null)?.product_types) ? ['product_types'] : [],
+    });
+    return { ...batch, summary };
+  }
+
   async findOne(id: string) {
     const batch = await this.prisma.importBatch.findUnique({ where: { id }, include: BATCH_INCLUDE });
     if (!batch) {
@@ -486,30 +516,52 @@ export class ImportService {
       throw new ConflictException(`cannot commit a ${batch.status} batch`);
     }
 
-    const gate = evaluateGate(batch.import_rows);
-    if (!gate.ok) {
-      throw new UnprocessableEntityException(gate.reason);
-    }
-
     const kind = pairingKind(batch.source_type, batch.import_type);
     if (!kind) {
       // e.g. an opening-holdback batch staged before holdback was removed (2026-11-13).
       throw new UnprocessableEntityException('This kind of import is no longer supported, so it cannot be committed.');
     }
+
+    // PARTIAL commit (2026-11-30): apply what is usable, hold live duplicates, skip the rest with its reason.
+    // The file never fails as a whole; it fails only when NOTHING in it can be applied. — reconcile-gate.logic
+    const plan = planCommit(batch.import_rows, { liveSales: kind === 'bulk_sales' });
+    if (plan.apply.length + plan.held.length === 0) {
+      throw new UnprocessableEntityException(
+        `Nothing in this file can be imported: all ${plan.skip.length} row(s) are missing something required. The reason is shown on each row, and the error report lists them.`,
+      );
+    }
+    const applicable = new Set([...plan.apply, ...plan.held]);
+    const skipped = new Set(plan.skip);
     const commitCtx = await this.buildCommitContext(kind, batch.create_missing);
 
-    // ATOMIC: every matched row applied in ONE transaction — any throw rolls the entire batch back (#8).
-    await this.prisma.$transaction(async (tx) => {
-      for (const row of batch.import_rows) {
-        if (row.match_status !== 'matched') continue; // ignored rows are skipped
-        const mapped = row.mapped_data as RawRow;
-        const entityId = await this.applyRow(tx, kind, row.matched_entity_id, mapped, user, id, commitCtx);
-        if (row.matched_entity_id !== entityId) {
-          await tx.importRow.update({ where: { id: row.id }, data: { matched_entity_id: entityId } });
+    // ATOMIC: every applicable row in ONE transaction; any throw rolls the entire batch back (#8).
+    await this.prisma.$transaction(
+      async (tx) => {
+        for (const row of batch.import_rows) {
+          if (skipped.has(row.id)) {
+            // Skipped, never deleted: the row and its reason stay for the error report. resolved_by stays empty,
+            // which tells an automatic skip apart from a row someone chose to ignore.
+            await tx.importRow.update({ where: { id: row.id }, data: { match_status: 'ignored' } });
+            continue;
+          }
+          if (!applicable.has(row.id)) continue; // already ignored by hand
+          const mapped = row.mapped_data as RawRow;
+          const entityId = await this.applyRow(tx, kind, row.matched_entity_id, mapped, user, id, commitCtx);
+          const held = plan.held.includes(row.id);
+          await tx.importRow.update({
+            where: { id: row.id },
+            data: {
+              matched_entity_id: entityId,
+              // A possible duplicate is created HELD (SalesService flags it): say so on the row.
+              ...(held ? { match_status: 'matched' as const, issue: `${row.issue ?? ''}${row.issue ? '\n' : ''}${HELD_ON_COMMIT_NOTE}` } : {}),
+            },
+          });
         }
-      }
-      await tx.importBatch.update({ where: { id }, data: { status: 'committed', committed_at: new Date() } });
-    });
+        await this.recountBatch(tx, id);
+        await tx.importBatch.update({ where: { id }, data: { status: 'committed', committed_at: new Date() } });
+      },
+      { timeout: 120_000 }, // §14 rule 11: a per-row loop needs an explicit timeout
+    );
 
     const committed = await this.findOne(id);
     await this.audit.log({
@@ -517,15 +569,21 @@ export class ImportService {
       entityType: 'import_batches',
       entityId: id,
       action: 'commit',
-      after: { import_type: batch.import_type, ...this.summarise(committed.import_rows) },
+      after: {
+        import_type: batch.import_type,
+        applied: plan.apply.length,
+        held_as_duplicates: plan.held.length,
+        skipped: plan.skip.length,
+        ...this.summarise(committed.import_rows),
+      },
     });
     const importEvent = {
       eventType: 'import_committed' as const,
       title: 'Import committed',
-      body: `An ${batch.import_type} import was committed (${batch.matched_rows} rows).`,
+      body: `An ${batch.import_type} import was committed: ${plan.apply.length + plan.held.length} row(s) imported${plan.held.length ? ` (${plan.held.length} held as possible duplicates)` : ''}${plan.skip.length ? `, ${plan.skip.length} skipped` : ''}.`,
       relatedEntityType: 'import_batches',
       relatedEntityId: id,
-      variables: { import_type: batch.import_type, committed_count: String(batch.matched_rows) },
+      variables: { import_type: batch.import_type, committed_count: String(plan.apply.length + plan.held.length) },
     };
     await this.emitter.emitRole('Admin', importEvent);
     await this.emitter.emitRole('Super Admin', importEvent);
@@ -941,7 +999,6 @@ export class ImportService {
           select: { client_id: true, product_type: true, name: true },
         })
       : [];
-    const prodKey = new Set(products.map((p) => `${p.client_id}|${p.product_type}`));
     // A named product ("Fibre 1gig/2.5gig") is resolved by folded name within its client. — 2026-11-28
     const productByName = new Map(products.map((p) => [`${p.client_id}|${foldName(p.name)}`, p]));
     // product_type → catalogue behaviour; `internet`/`greenfield` are the internet base.
@@ -991,30 +1048,41 @@ export class ImportService {
       // Optional and lenient: "Manitoba" → MB; an unknown value is kept as written, never an error. 2026-11-16
       if (str(r, 'province_state')) r.province_state = normaliseRegionLenient(str(r, 'province_state'));
       const resolved = canonicaliseProductTypes(r, vocab, productTypeCtx);
-      const types = resolved.keys;
-      // The named product must exist for this client; its type joins the row's types (the plan implies it).
+      const isBase = (t: string) => {
+        const behaviour = behaviours.get(t);
+        return behaviour === 'internet' || behaviour === 'greenfield';
+      };
+      // Import the usable part and explain the rest (2026-11-30): unknown types, add-ons the client has no
+      // product for, an unknown plan and unreadable optional cells are left off / left empty with a warning;
+      // only the minimum skips the row. — salvage.logic
       const productName = str(r, 'product_name');
-      if (productName && cid) {
-        const named = productByName.get(`${cid}|${foldName(productName)}`);
-        if (!named) {
-          return { match_status: 'error' as const, issue: rowIssue('product_name', `${quote(productName)} is not one of ${str(r, 'client_code')}'s active products`, 'Add it under Clients, or fix the name') };
-        }
-        if (!types.includes(named.product_type)) {
-          types.push(named.product_type);
-          r.product_types = types.join(',');
-        }
-      }
+      const named = productName && cid ? productByName.get(`${cid}|${foldName(productName)}`) : undefined;
+      const salvage = salvageLiveRow({
+        clientCode: str(r, 'client_code'),
+        clientKnown: !!cid,
+        types: resolved.keys,
+        unknownTypes: resolved.unknown,
+        availableTypes: new Set(cid ? products.filter((pr) => pr.client_id === cid).map((pr) => pr.product_type) : []),
+        isBase,
+        productName,
+        namedProductType: named?.product_type ?? null,
+        invalid: invalidFields(r),
+        status: str(r, 'status'),
+      });
+      r.product_types = salvage.types.length > 0 ? salvage.types.join(',') : (str(r, 'product_types') ?? null);
+      if (!salvage.keepProductName) r.product_name = null;
+      for (const field of salvage.clear) r[field] = null;
+      r[IMPORT_WARNINGS_KEY] = salvage.warnings;
+
       const note = repNotes.get(r);
       const classified = classifyLiveSaleRow(r, {
         clientExists: !!cid,
         repActive: activeReps.has(up(str(r, 'rep_code'))),
-        unknownProductTypes: resolved.unknown,
-        suggestion: resolved.suggestion,
-        missingProductTypes: cid ? types.filter((t) => !prodKey.has(`${cid}|${t}`)) : types,
-        hasInternetBase: types.some((t) => {
-          const behaviour = behaviours.get(t);
-          return behaviour === 'internet' || behaviour === 'greenfield';
-        }),
+        unknownProductTypes: [],
+        suggestion: null,
+        missingProductTypes: [],
+        // The salvage decides the internet minimum itself, with a more specific message (below).
+        hasInternetBase: true,
         duplicateOf,
       });
       // A rep matched by name is shown on the row so the operator can check it before committing.
@@ -1022,7 +1090,14 @@ export class ImportService {
       if (ambiguous && classified.match_status === 'error') {
         return { ...classified, issue: rowIssue('rep_code', `${quote(str(r, 'rep_code'))} matches more than one rep (${ambiguous})`, 'Use the rep code or partner code instead') };
       }
-      return note && classified.match_status === 'matched' && !classified.issue ? { ...classified, issue: note } : classified;
+      // The minimum comes first: an error the classifier found, else no internet left after salvage.
+      // A generic "Product types: missing" gives way to the salvage's specific reason (e.g. only add-ons).
+      const genericProducts = classified.match_status === 'error' && (classified.issue ?? '').startsWith('Product types:');
+      if (classified.match_status === 'error' && !(genericProducts && salvage.skip)) return classified;
+      if (salvage.skip) return { match_status: 'error' as const, issue: salvage.skip };
+      // Notes (rep matched by name, accepted duplicate) and the salvage warnings, one per line.
+      const lines = [classified.issue ?? note, ...salvage.warnings].filter((x): x is string => !!x);
+      return { ...classified, issue: lines.length > 0 ? lines.join('\n') : null };
     });
   }
 

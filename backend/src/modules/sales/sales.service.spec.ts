@@ -650,3 +650,30 @@ describe('rep edit requests (2026-11-16)', () => {
     await expect(service.rejectEditRequest('er1', undefined, authUser(null))).rejects.toBeInstanceOf(ConflictException);
   });
 });
+
+describe('import warnings on a sale (2026-11-30)', () => {
+  it('createWithinTx stores what the import left empty', async () => {
+    const h = make(ALL);
+    h.tx.rep.findUnique.mockResolvedValue({ status: 'active' });
+    h.tx.client.findUnique.mockResolvedValue({ id: 'c1', is_active: true, client_code: 'VF' });
+    h.tx.product.findMany.mockResolvedValue([{ id: 'p1', product_type: 'internet', is_active: true, product_type_ref: { behaviour: 'internet' } }]);
+    h.tx.sale.create.mockResolvedValue({ id: 's1', sale_code: 'x', sale_items: [] });
+    await h.service.createWithinTx(h.tx as never, { ...createDto, rep_id: 'rep-1' }, authUser(null), { importWarnings: ['Activation date: "x" could not be read, so it was left blank.'] });
+    const data = (h.tx.sale.create.mock.calls[0][0] as { data: { import_warnings: string[] } }).data;
+    expect(data.import_warnings).toEqual(['Activation date: "x" could not be read, so it was left blank.']);
+  });
+
+  it('dismiss clears them once, audited; a repeat is a no-op', async () => {
+    const { service, prisma, audit } = make(ALL);
+    prisma.sale.findFirst.mockResolvedValue({ ...baseSale(), import_warnings: ['Phone: left blank.'] });
+    prisma.sale.update.mockResolvedValue({ ...baseSale(), import_warnings: [] });
+    await service.dismissImportWarnings('s1', authUser(null));
+    expect(prisma.sale.update).toHaveBeenCalledWith(expect.objectContaining({ data: { import_warnings: [] } }));
+    expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'dismiss_import_warnings' }));
+
+    prisma.sale.update.mockClear();
+    prisma.sale.findFirst.mockResolvedValue({ ...baseSale(), import_warnings: [] });
+    await service.dismissImportWarnings('s1', authUser(null));
+    expect(prisma.sale.update).not.toHaveBeenCalled();
+  });
+});

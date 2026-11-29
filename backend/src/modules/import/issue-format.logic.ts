@@ -34,6 +34,7 @@ const LABELS: Record<string, string> = {
   hire_date: 'Hire date',
   market: 'Market',
   mpu_id: 'MPU ID',
+  customer_phone: 'Phone',
   status: 'Status',
   is_greenfield: 'Greenfield',
 };

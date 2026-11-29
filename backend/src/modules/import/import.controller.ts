@@ -44,7 +44,7 @@ import { ReconcileDto } from './dto/reconcile.dto';
 import { RemapDto } from './dto/remap.dto';
 import { CreateMappingDto, ListMappingsQuery, UpdateMappingDto } from './dto/mapping.dto';
 import { ListImportsQuery } from './dto/list-imports.query';
-import { ImportBatchResponse, ImportFieldMappingResponse, ImportPreviewResponse, StagedImportResponse } from './dto/import.response';
+import { ImportBatchDetailResponse, ImportBatchResponse, ImportFieldMappingResponse, ImportPreviewResponse, StagedImportResponse } from './dto/import.response';
 
 const MAX_IMPORT_BYTES = 15 * 1024 * 1024; // 15 MB
 
@@ -153,9 +153,9 @@ export class ImportController {
     summary: 'Preview a staged batch',
     description: 'Requires import:view. Rows with match status, counts, and reconcile total.',
   })
-  @ApiOkResponse({ type: ImportBatchResponse })
+  @ApiOkResponse({ type: ImportBatchDetailResponse })
   findOne(@Param('id', ParseUUIDPipe) id: string) {
-    return this.imports.findOne(id);
+    return this.imports.detail(id);
   }
 
   @Get(':id/error-report')

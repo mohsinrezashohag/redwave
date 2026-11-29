@@ -63,6 +63,8 @@ export interface SalesFilters {
   date_to?: string;
   /** Free-text search across sale_code + customer_name (server-side). */
   search?: string;
+  /** Only sales an import left data empty on, not yet checked (2026-11-30). */
+  has_import_warnings?: 'true';
 }
 
 /** Server-side list params: the filters plus pagination/sort (page is 1-based). */

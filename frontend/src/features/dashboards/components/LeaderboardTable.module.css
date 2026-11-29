@@ -14,7 +14,7 @@
 }
 
 .swatchApproved {
-  background: var(--chart-2);
+  background: var(--chart-1);
 }
 
 .swatchPending {
@@ -31,8 +31,8 @@
 }
 
 .approved {
-  color: var(--success);
-  background: var(--success-bg);
+  color: var(--info);
+  background: var(--info-bg);
 }
 
 .pending {

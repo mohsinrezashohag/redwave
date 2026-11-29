@@ -71,6 +71,12 @@ export class UpdateSaleDto {
   @MaxLength(20)
   postal_code?: string;
 
+  @ApiPropertyOptional({ example: '(780) 581-7603', description: 'Customer phone. An empty string clears it.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  customer_phone?: string;
+
   @ApiPropertyOptional({
     example: '2026-01-15',
     description: 'YYYY-MM-DD. Reference only. An empty string clears it.',

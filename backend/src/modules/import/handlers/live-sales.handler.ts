@@ -8,6 +8,7 @@
  * commission is written here: `sale_items` snapshots stay NULL until Pay Run freezes them (#2/#5).
  */
 import { foldName } from '../product-name.logic';
+import { IMPORT_WARNINGS_KEY } from '../salvage.logic';
 import { Prisma } from '@prisma/client';
 import { AuthUser } from '../../../common/rbac/auth-user.type';
 import { DomainError } from '../../../common/errors/domain-error';
@@ -99,11 +100,16 @@ export async function applyLiveSale(
       province_state: normaliseRegionLenient(text(mapped, 'province_state')) ?? cityPart.region ?? '—',
       postal_code: addr(mapped, 'postal_code'),
       mpu_id: text(mapped, 'mpu_id') ?? undefined,
+      customer_phone: text(mapped, 'customer_phone') ?? undefined,
       is_greenfield: isTrue(mapped.is_greenfield),
       items: productIds.map((product_id) => ({ product_id })),
     },
     user,
-    { importBatchId: batchId }, // provenance (IMP-008)
+    {
+      importBatchId: batchId, // provenance (IMP-008)
+      // What the import left empty goes onto the sale, so it stays visible until checked. 2026-11-30
+      importWarnings: Array.isArray(mapped[IMPORT_WARNINGS_KEY]) ? (mapped[IMPORT_WARNINGS_KEY] as unknown[]).map(String) : [],
+    },
   );
 
   // Since 2026-11-28 a clean sale is created already validated (no per-sale validation step), so the row's

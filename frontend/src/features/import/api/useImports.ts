@@ -7,7 +7,7 @@ import { api } from '../../../api/client';
 import { unwrap } from '../../../lib/query/unwrap';
 import { unwrapList } from '../../../lib/query/unwrapList';
 import { importKeys } from './keys';
-import type { ImportBatch, ImportFieldMapping, ImportFilters, ImportSourceType } from '../import.types';
+import type { ImportBatch, ImportBatchDetail, ImportFieldMapping, ImportFilters, ImportSourceType } from '../import.types';
 
 /** Saved field mappings (optionally scoped to a source type). */
 export function useImportMappings(source_type?: ImportSourceType, enabled = true) {
@@ -29,7 +29,7 @@ export function useImports(filters: ImportFilters = {}, enabled = true) {
 export function useImportBatch(id: string | undefined, enabled = true) {
   return useQuery({
     queryKey: importKeys.batch(id ?? ''),
-    queryFn: () => unwrap<ImportBatch>(api.GET('/v1/imports/{id}', { params: { path: { id: id as string } } })),
+    queryFn: () => unwrap<ImportBatchDetail>(api.GET('/v1/imports/{id}', { params: { path: { id: id as string } } })),
     enabled: enabled && !!id,
     retry: false,
   });

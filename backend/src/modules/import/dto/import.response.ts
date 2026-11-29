@@ -107,6 +107,46 @@ export class ImportBatchResponse {
 }
 
 /** Stage also returns the parsed headers so the FE can offer them as mapping choices. */
+
+// ── "What's missing in this file" (2026-11-30) ─────────────────────────────────────────────────────
+export class ImportSummaryCountsResponse {
+  @ApiProperty() total!: number;
+  @ApiProperty({ description: 'Rows that import with nothing missing.' }) ready!: number;
+  @ApiProperty({ description: 'Rows that import with something left empty (see each row).' }) with_warnings!: number;
+  @ApiProperty({ description: 'Live-sales possible duplicates: imported held until approved.' }) held!: number;
+  @ApiProperty({ description: 'Rows missing something required: not imported, listed in the error report.' }) skipped!: number;
+}
+
+export class ImportMissingColumnResponse {
+  @ApiProperty() field!: string;
+  @ApiProperty() label!: string;
+  @ApiProperty({ type: [String] }) accepts!: string[];
+  @ApiProperty() message!: string;
+}
+
+export class ImportSetupValueResponse {
+  @ApiProperty() value!: string;
+  @ApiProperty() rows!: number;
+}
+
+export class ImportSetupGroupResponse {
+  @ApiProperty({ enum: ['client', 'rep', 'product', 'plan', 'product_type'] }) kind!: string;
+  @ApiProperty() title!: string;
+  @ApiProperty() fix!: string;
+  @ApiProperty({ type: () => [ImportSetupValueResponse] }) values!: ImportSetupValueResponse[];
+}
+
+export class ImportFileSummaryResponse {
+  @ApiProperty({ type: () => ImportSummaryCountsResponse }) counts!: ImportSummaryCountsResponse;
+  @ApiProperty({ type: () => [ImportMissingColumnResponse] }) missing_columns!: ImportMissingColumnResponse[];
+  @ApiProperty({ type: () => [ImportSetupGroupResponse] }) setup_needed!: ImportSetupGroupResponse[];
+}
+
+export class ImportBatchDetailResponse extends ImportBatchResponse {
+  @ApiProperty({ type: () => ImportFileSummaryResponse, description: "What's missing in this file, for the top of the review." })
+  summary!: ImportFileSummaryResponse;
+}
+
 export class StagedImportResponse extends ImportBatchResponse {
   @ApiPropertyOptional({ type: [String], description: 'The parsed source column headers.' })
   source_headers?: string[];
@@ -213,6 +253,9 @@ export class ImportPreviewResponse {
 
   @ApiProperty({ type: [String], description: 'Required system fields no column mapped to.' })
   unmapped_required!: string[];
+
+  @ApiProperty({ type: () => ImportFileSummaryResponse, description: "What's missing in this file (2026-11-30)." })
+  summary!: ImportFileSummaryResponse;
 
   @ApiProperty()
   total_rows!: number;

@@ -98,7 +98,10 @@ function make(opts: { runStatus?: string; bonuses?: unknown[]; clawbackTotal?: s
       findFirst: jest.fn(),
       update: jest.fn().mockResolvedValue({}),
     },
-    sale: { findMany: jest.fn().mockResolvedValue([{ rep_id: 'rep-1' }]) }, // repsWithValidatedSales (distinct)
+    sale: {
+      findMany: jest.fn().mockResolvedValue([{ rep_id: 'rep-1' }]), // repsWithValidatedSales (distinct)
+      count: jest.fn().mockResolvedValue(0), // draft "sales with missing import data" (2026-11-30)
+    },
     rep: { findMany: jest.fn().mockResolvedValue([{ id: 'rep-1', user_id: null }]) }, // pay_run_finalized recipients
     $transaction: jest.fn().mockImplementation(async (cb: (t: typeof tx) => unknown) => cb(tx)),
   };

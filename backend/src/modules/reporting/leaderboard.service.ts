@@ -16,11 +16,15 @@ import { Injectable, Optional } from '@nestjs/common';
 import { AvatarService } from '../../common/avatar/avatar.service';
 import { Prisma, SaleStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { winnipegDateOnly } from '../../common/timezone';
+import { todayInWinnipeg, winnipegDateOnly } from '../../common/timezone';
+import { LeaderboardRange, weekWindow } from './leaderboard-window.logic';
 import { currentPeriod } from './period.logic';
 
 const CONFIRMED: SaleStatus[] = ['validated', 'in_pay_run', 'paid'];
 const PENDING: SaleStatus[] = ['entered'];
+
+const iso = (d: Date): string => d.toISOString().slice(0, 10);
+const day = (s: string): Date => new Date(`${s}T00:00:00.000Z`);
 
 interface RepTally {
   approved: number;
@@ -35,15 +39,26 @@ export class LeaderboardService {
     @Optional() private readonly avatars?: AvatarService,
   ) {}
 
-  async list() {
+  /**
+   * `range` = 'week' (default since 2026-11-28: the Mon–Sun week, as the client asked) or 'period' (the current
+   * pay period). Both read "today" in Winnipeg (CLAUDE §2).
+   */
+  async list(range: LeaderboardRange = 'week') {
     const periods = await this.prisma.payPeriod.findMany({
       select: { id: true, period_number: true, start_date: true, end_date: true },
     });
-    const period = currentPeriod(periods, winnipegDateOnly()); // "today" in Winnipeg — CLAUDE §2
+    const period = currentPeriod(periods, winnipegDateOnly());
+    const week = weekWindow(todayInWinnipeg());
+    const window =
+      range === 'week'
+        ? { range, from: week.from, to: week.to }
+        : period
+          ? { range, from: iso(period.start_date), to: iso(period.end_date) }
+          : null;
 
     const saleWhere: Prisma.SaleWhereInput = {
       status: { in: [...CONFIRMED, ...PENDING] },
-      ...(period ? { sale_date: { gte: period.start_date, lte: period.end_date } } : {}),
+      ...(window ? { sale_date: { gte: day(window.from), lte: day(window.to) } } : {}),
     };
     const items = await this.prisma.saleItem.findMany({
       where: { product_type: 'internet', counts_toward_tally: true, sale: saleWhere },
@@ -79,6 +94,8 @@ export class LeaderboardService {
 
     return {
       period: period ? { id: period.id, period_number: period.period_number } : null,
+      // The dates actually counted (week or pay period). 2026-11-28
+      window,
       // COUNTS ONLY — never any commission/earnings field.
       rankings: ranked.map((r, i) => ({
         rank: i + 1,
