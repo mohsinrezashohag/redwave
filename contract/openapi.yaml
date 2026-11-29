@@ -7214,6 +7214,69 @@ paths:
       summary: Export the expense document PDF (records a billing_exports artifact +
         streams it)
       tags: *a282
+  /v1/billing-exports:
+    post:
+      description: Requires billing:export. One row per billable sale whose sale_date
+        is in [date_from, date_to], priced from client billing rates exactly
+        like a statement, for one client or every active client with sales.
+        Nothing is numbered or stored. A product with no rate is listed
+        (missing_rates / unpriced), never silently dropped. Audited.
+      operationId: BillingRangeExportController_export_v1
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BillingRangeExportDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingRangeExportResponse"
+        "400":
+          description: Bad Request — validation failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "401":
+          description: Unauthorized — missing/invalid token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "403":
+          description: Forbidden — RBAC denied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "409":
+          description: Conflict — invalid state transition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "422":
+          description: Unprocessable Entity — domain rule violated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+      security:
+        - bearer: []
+      summary: Billing data for any date range, client-wise (2026-11-30)
+      tags:
+        - Billing & Statements
   /v1/documents:
     post:
       description: Requires documents:create. The PDF arrives via POST /v1/files
@@ -15247,6 +15310,11 @@ components:
         sale_date:
           type: string
           example: 2026-06-29
+        rep_external_code:
+          type: string
+          nullable: true
+          description: The partner-facing Agent ID (e.g. Redwave20); the client's roster
+            is keyed by it.
         rep_code:
           type: string
         rep_name:
@@ -15299,6 +15367,7 @@ components:
         - sale_id
         - sort_order
         - sale_date
+        - rep_external_code
         - rep_code
         - rep_name
         - customer_name
@@ -16021,6 +16090,188 @@ components:
         - generated_by
         - generated_at
         - superseded_by_id
+    BillingRangeExportDto:
+      type: object
+      properties:
+        date_from:
+          type: string
+          example: 2026-11-01
+          description: First sale_date included (#7).
+        date_to:
+          type: string
+          example: 2026-11-30
+          description: Last sale_date included. At most 366 days after date_from.
+        client_id:
+          type: string
+          format: uuid
+          description: One client; omitted = every active client with sales in the range.
+      required:
+        - date_from
+        - date_to
+    BillingRangeUnpricedResponse:
+      type: object
+      properties:
+        product_id:
+          type: string
+        product_name:
+          type: string
+        sale_date:
+          type: string
+          example: 2026-11-04
+      required:
+        - product_id
+        - product_name
+        - sale_date
+    BillingRangeLineResponse:
+      type: object
+      properties:
+        sale_id:
+          type: string
+        sort_order:
+          type: number
+        sale_date:
+          type: string
+          example: 2026-06-29
+        rep_external_code:
+          type: string
+          nullable: true
+          description: The partner-facing Agent ID (e.g. Redwave20); the client's roster
+            is keyed by it.
+        rep_code:
+          type: string
+        rep_name:
+          type: string
+        customer_name:
+          type: string
+        customer_first_name:
+          type: string
+        customer_last_name:
+          type: string
+        address:
+          type: string
+        channel:
+          type: string
+        product_name:
+          type: string
+          example: Fibre 1gig/2.5gig
+        products_summary:
+          type: string
+          example: Internet, TV, Home Phone
+        has_internet:
+          type: boolean
+        has_tv:
+          type: boolean
+        has_home_phone:
+          type: boolean
+        internet_rate:
+          type: string
+          example: "350.00"
+        tv_rate:
+          type: string
+          example: "50.00"
+        hp_rate:
+          type: string
+          example: "50.00"
+        bundle_bonus:
+          type: string
+          example: "35.00"
+        spiff:
+          type: string
+          example: "30.00"
+        other_total:
+          type: string
+          example: "0.00"
+        line_total:
+          type: string
+          example: "465.00"
+          description: Decimal string. The EXACT sum of the components.
+        missing_rates:
+          description: Products on this sale with no billing rate in force on its sale
+            date (priced as 0 until a rate is added).
+          type: array
+          items:
+            type: string
+      required:
+        - sale_id
+        - sort_order
+        - sale_date
+        - rep_external_code
+        - rep_code
+        - rep_name
+        - customer_name
+        - customer_first_name
+        - customer_last_name
+        - address
+        - channel
+        - product_name
+        - products_summary
+        - has_internet
+        - has_tv
+        - has_home_phone
+        - internet_rate
+        - tv_rate
+        - hp_rate
+        - bundle_bonus
+        - spiff
+        - other_total
+        - line_total
+        - missing_rates
+    BillingRangeClientResponse:
+      type: object
+      properties:
+        client_id:
+          type: string
+        client_code:
+          type: string
+        client_name:
+          type: string
+        currency:
+          type: string
+          example: CAD
+        line_count:
+          type: number
+        total_amount:
+          type: string
+          example: "1250.00"
+          description: Decimal string, in the client currency.
+        unpriced:
+          description: Sold products with no billing rate in force.
+          type: array
+          items:
+            $ref: "#/components/schemas/BillingRangeUnpricedResponse"
+        lines:
+          description: One row per sale (= household), per component. No GST.
+          type: array
+          items:
+            $ref: "#/components/schemas/BillingRangeLineResponse"
+      required:
+        - client_id
+        - client_code
+        - client_name
+        - currency
+        - line_count
+        - total_amount
+        - unpriced
+        - lines
+    BillingRangeExportResponse:
+      type: object
+      properties:
+        date_from:
+          type: string
+          example: 2026-11-01
+        date_to:
+          type: string
+          example: 2026-11-30
+        clients:
+          description: One entry per client (clients with no sales are left out when
+            exporting all).
+          type: array
+          items:
+            $ref: "#/components/schemas/BillingRangeClientResponse"
+      required:
+        - date_from
+        - date_to
+        - clients
     CreateDocumentDto:
       type: object
       properties:

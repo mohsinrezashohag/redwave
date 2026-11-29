@@ -3099,3 +3099,17 @@ Sixteen requests plus handwritten notes from the 2026-11-16 meeting, built by si
 **Verified LOCAL.** Backend 149 suites / 1407 tests, typecheck, lint, contract export; frontend gen:api, build, lint, stylelint, 216 tests.
 
 **Operator.** No migration. After deploy run `prisma:seed` (bootstrap only) to create the two placeholders; until then imports behave as before.
+
+## Billing data export for any date range, client-wise (no migration)
+
+**Why.** App Review Feedback (High): billing is prepared offline, so the app only needs to export the billing data client by client, over a custom start and end date instead of a billing week. Statements could only be produced per numbered billing week.
+
+**What changed.**
+- `StatementService.priceClientPeriod` was split: the pricing body is now `priceClientWindow(client, from, to)`, which returns what it could not price instead of throwing. The statement / invoice / preview path still 422s on an unpriced product exactly as before (spec-locked).
+- `POST /v1/billing-exports` (`billing:export`, audited as `billing_range_export`): `{date_from, date_to, client_id?}`, at most 366 days. One client, or every active client with sales in the range (the Unassigned import placeholder is never billed). One row per billable sale on sale_date (#7), priced from client billing rates only (#3). Nothing is numbered, frozen or stored. An unpriced product does not block the export: it is named per line (`missing_rates`) and per client (`unpriced`).
+- `StatementPreviewLineResponse` now documents `rep_external_code` (the server already sent it).
+- FE: `/billing/export` (crumb under Billing): From / To / Client, then Show, then one card per client (reusing `StatementLinesTable`), then Export (CSV / Excel / PDF) with client, agent, customer, address, products, flags, each rate component, total and a Missing rate column. A danger banner lists any missing rates with a link to Clients & Products. The Billing page's primary action is now "Export billing data"; statement generation stays as a secondary action.
+
+**Verified LOCAL.** Backend 149 suites / 1414 tests (5 new for the export), typecheck, lint, build, contract export; frontend gen:api, build, lint, stylelint, 216 tests. Not seen in a browser.
+
+**Operator.** No migration, no seed change.

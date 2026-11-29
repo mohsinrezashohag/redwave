@@ -1,3 +1,4 @@
+import { BillingRangeExportController } from './billing-range-export.controller';
 import { Module } from '@nestjs/common';
 import { StorageModule } from '../../common/storage/storage.module';
 import { SequenceService } from '../../common/sequence/sequence.service';
@@ -29,6 +30,7 @@ import { ExpenseDocPdfRenderer } from './renderers/expense-doc-pdf.renderer';
     BillingPeriodsController,
     ExpenseDocGenerationController,
     ExpenseDocumentsController,
+    BillingRangeExportController,
   ],
   providers: [
     StatementService,

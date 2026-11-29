@@ -52,3 +52,9 @@ export type StatementExportFormat = components['schemas']['StatementExportDto'][
  */
 export type BulkStatementResult = components['schemas']['BulkStatementResultResponse'];
 export type BulkFailedEntry = components['schemas']['BulkFailedEntry'];
+
+/** The billing data export (2026-11-30): any date range, one client or all, priced by the server. */
+export type BillingRangeExportBody = components['schemas']['BillingRangeExportDto'];
+export type BillingRangeExport = components['schemas']['BillingRangeExportResponse'];
+export type BillingRangeClient = components['schemas']['BillingRangeClientResponse'];
+export type BillingRangeLine = components['schemas']['BillingRangeLineResponse'];

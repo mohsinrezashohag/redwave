@@ -540,3 +540,61 @@ describe('StatementService.generate — FX frozen at ISSUE (#12)', () => {
     expect(preview.summary.grand_total).toBe('400.00');
   });
 });
+
+describe('exportRange: billing data for any date range, client-wise (2026-11-30)', () => {
+  const withClients = (h: ReturnType<typeof make>, clients: Array<{ id: string; client_code: string; name: string; currency: string }>) => {
+    (h.prisma.client as Record<string, jest.Mock>).findMany = jest.fn().mockResolvedValue(clients);
+    return h;
+  };
+  const VF = { id: 'c1', client_code: 'VF', name: 'Valley Fiber', currency: 'CAD' };
+
+  it('prices the range exactly like a statement, on sale_date, and audits the export', async () => {
+    const h = withClients(
+      make({ sales: [sale('s1', 'Ann', '2026-11-03', [{ product_id: 'p-int', name: 'Fibre 1G', product_type: 'internet' }])], rates: [rate('p-int', '2026-01-01', null, '140.00')] }),
+      [VF],
+    );
+    const out = await h.service.exportRange({ date_from: '2026-11-01', date_to: '2026-11-30', client_id: 'c1' }, 'admin-1');
+    expect(h.prisma.sale.findMany.mock.calls[0][0].where.sale_date).toEqual({ gte: d('2026-11-01'), lte: d('2026-11-30') });
+    expect(out.clients).toHaveLength(1);
+    expect(out.clients[0]).toMatchObject({ client_code: 'VF', currency: 'CAD', line_count: 1, total_amount: '140.00', unpriced: [] });
+    expect(out.clients[0].lines[0]).toMatchObject({ internet_rate: '140.00', line_total: '140.00', missing_rates: [] });
+    expect(h.audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'export', after: expect.objectContaining({ kind: 'billing_range_export', lines: 1 }) }));
+    // Nothing is numbered or stored.
+    expect(h.prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('a product with no rate does not block the export, and is named on the line and the client', async () => {
+    const h = withClients(
+      make({
+        sales: [sale('s1', 'Ann', '2026-11-03', [{ product_id: 'p-int', name: 'Fibre 1G', product_type: 'internet' }, { product_id: 'p-pp', name: 'Protection Plan', product_type: 'protection_plan' }])],
+        rates: [rate('p-int', '2026-01-01', null, '140.00')],
+      }),
+      [VF],
+    );
+    const out = await h.service.exportRange({ date_from: '2026-11-01', date_to: '2026-11-30' }, 'admin-1');
+    expect(out.clients[0].lines[0].missing_rates).toEqual(['Protection Plan']);
+    expect(out.clients[0].unpriced).toEqual([{ product_id: 'p-pp', product_name: 'Protection Plan', sale_date: '2026-11-03' }]);
+    expect(out.clients[0].total_amount).toBe('140.00');
+  });
+
+  it('all clients: leaves out clients with no sales in the range, and never the Unassigned client', async () => {
+    const h = withClients(make({ sales: [], rates: [] }), [VF]);
+    const out = await h.service.exportRange({ date_from: '2026-11-01', date_to: '2026-11-07' }, 'admin-1');
+    expect(out.clients).toEqual([]);
+    expect((h.prisma.client as Record<string, jest.Mock>).findMany.mock.calls[0][0].where).toEqual({
+      is_active: true,
+      client_code: { not: 'UNASSIGNED' },
+    });
+  });
+
+  it('refuses a backwards or over-long range', async () => {
+    const h = withClients(make({ sales: [], rates: [] }), [VF]);
+    await expect(h.service.exportRange({ date_from: '2026-11-30', date_to: '2026-11-01' }, 'a')).rejects.toMatchObject({ code: 'BILLING_RANGE_INVALID' });
+    await expect(h.service.exportRange({ date_from: '2025-01-01', date_to: '2026-11-01' }, 'a')).rejects.toMatchObject({ code: 'BILLING_RANGE_TOO_LONG' });
+  });
+
+  it('the statement path still refuses an unpriced product (never silently under-bill)', async () => {
+    const h = make({ sales: [sale('s1', 'Ann', '2026-06-30', [{ product_id: 'p-pp', name: 'Protection Plan', product_type: 'protection_plan' }])], rates: [] });
+    await expect(h.service.preview('c1', 'B1')).rejects.toBeInstanceOf(UnprocessableEntityException);
+  });
+});
