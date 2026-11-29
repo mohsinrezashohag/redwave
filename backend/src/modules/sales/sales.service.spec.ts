@@ -677,3 +677,13 @@ describe('import warnings on a sale (2026-11-30)', () => {
     expect(prisma.sale.update).not.toHaveBeenCalled();
   });
 });
+
+describe('sales search (2026-11-30)', () => {
+  it('also matches the client and the rep, not only the Sale ID and customer', async () => {
+    const { service, prisma } = make(ALL);
+    await service.list({ search: 'Northern Lights' } as never, authUser(null));
+    const where = JSON.stringify(prisma.sale.findMany.mock.calls[0][0]);
+    expect(where).toContain('"client":{"OR":[{"name":{"contains":"Northern Lights"');
+    expect(where).toContain('"rep":{"OR":[{"full_name":{"contains":"Northern Lights"');
+  });
+});

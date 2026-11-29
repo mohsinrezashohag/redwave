@@ -26,7 +26,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (v: string) =
   return (
     <Input
       type="search"
-      placeholder="Search Sale ID or customer…"
+      placeholder="Search Sale ID, customer, address, client or rep…"
       aria-label="Search sales"
       value={local}
       onChange={(e) => setLocal(e.target.value)}

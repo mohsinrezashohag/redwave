@@ -10,6 +10,7 @@ import {
   Delete,
   Get,
   Header,
+  HttpCode,
   HttpStatus,
   Param,
   ParseFilePipeBuilder,
@@ -42,6 +43,7 @@ import { ImportService } from './import.service';
 import { CreateImportDto } from './dto/create-import.dto';
 import { ReconcileDto } from './dto/reconcile.dto';
 import { RemapDto } from './dto/remap.dto';
+import { ImportSingleRowDto, ImportSingleRowResponse } from './dto/import-row.dto';
 import { CreateMappingDto, ListMappingsQuery, UpdateMappingDto } from './dto/mapping.dto';
 import { ListImportsQuery } from './dto/list-imports.query';
 import { ImportBatchDetailResponse, ImportBatchResponse, ImportFieldMappingResponse, ImportPreviewResponse, StagedImportResponse } from './dto/import.response';
@@ -190,6 +192,25 @@ export class ImportController {
   @ApiCreatedResponse({ type: ImportBatchResponse })
   reconcile(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ReconcileDto, @CurrentUser() user: AuthUser) {
     return this.imports.reconcile(id, dto, user);
+  }
+
+  @Post(':id/rows/:rowId/import')
+  @HttpCode(200)
+  @RequirePermission('import', 'approve')
+  @ApiOperation({
+    summary: 'Fix and import one skipped row of a committed import (2026-11-30)',
+    description:
+      'Requires import:approve. Applies the corrected values, re-checks the row against current data and imports it ' +
+      'if it now meets the minimum; otherwise keeps the edits and returns the new reason. An imported row is refused (409).',
+  })
+  @ApiOkResponse({ type: ImportSingleRowResponse })
+  importRow(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('rowId', ParseUUIDPipe) rowId: string,
+    @Body() dto: ImportSingleRowDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.imports.importSingleRow(id, rowId, dto, user);
   }
 
   @Post(':id/commit')

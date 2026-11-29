@@ -16,6 +16,8 @@ export type ImportBatch = components['schemas']['ImportBatchResponse'];
 /** A batch plus its 'what is missing in this file' summary (GET /v1/imports/{id}, 2026-11-30). */
 export type ImportBatchDetail = components['schemas']['ImportBatchDetailResponse'];
 export type ImportFileSummary = components['schemas']['ImportFileSummaryResponse'];
+/** The result of 'Fix and import' on one skipped row (2026-11-30). */
+export type ImportSingleRowResult = components['schemas']['ImportSingleRowResponse'];
 export type StagedImport = components['schemas']['StagedImportResponse'];
 export type ImportFieldMapping = components['schemas']['ImportFieldMappingResponse'];
 

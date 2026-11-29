@@ -72,6 +72,7 @@ import { IMPORT_WARNINGS_KEY, salvageLiveRow } from './salvage.logic';
 import { resolveClientRef, resolveRepRef } from './party-resolve.logic';
 import { quote, rowIssue } from './issue-format.logic';
 import { CreateImportDto } from './dto/create-import.dto';
+import { ImportSingleRowDto } from './dto/import-row.dto';
 import { ReconcileAction, ReconcileDto } from './dto/reconcile.dto';
 import { RemapDto } from './dto/remap.dto';
 import { ListImportsQuery } from './dto/list-imports.query';
@@ -420,14 +421,90 @@ export class ImportService {
   /** A CSV of the rows that still need attention (unmatched/duplicate/error) for hand-cleaning. */
   async errorReport(id: string): Promise<string> {
     const batch = await this.findOne(id);
-    const rows = batch.import_rows.filter((r) => ['unmatched', 'duplicate', 'error'].includes(r.match_status));
-    const header = ['row_number', 'match_status', 'issue', 'data'];
-    const lines = [header.join(',')];
+    // The rows still to fix: unresolved ones, and (since partial commit, 2026-11-30) those skipped at commit,
+    // which are `ignored` but keep their reason. One column per value, named by its system field, so the file
+    // can be corrected and imported again as is (the import maps those names exactly). The reason is its own
+    // column, which the import ignores.
+    const rows = batch.import_rows.filter(
+      (r) => ['unmatched', 'duplicate', 'error'].includes(r.match_status) || (r.match_status === 'ignored' && !!r.issue),
+    );
+    const dataOf = (r: (typeof rows)[number]) => (r.mapped_data ?? r.raw_data ?? {}) as Record<string, unknown>;
+    const fields = [...new Set(rows.flatMap((r) => Object.keys(dataOf(r))))].filter((k) => !k.startsWith('__') && k !== 'accept_duplicate');
+    const header = ['row_number', 'reason', ...fields];
+    const lines = [header.map(csvCell).join(',')];
     for (const r of rows) {
-      const cells = [String(r.row_number), r.match_status, r.issue ?? '', JSON.stringify(r.mapped_data ?? r.raw_data)];
-      lines.push(cells.map(csvCell).join(','));
+      const data = dataOf(r);
+      const values = fields.map((f) => (data[f] === null || data[f] === undefined || data[f] === '—' ? '' : String(data[f])));
+      lines.push([String(r.row_number), (r.issue ?? '').replace(/\n/g, ' '), ...values].map(csvCell).join(','));
     }
     return lines.join('\r\n');
+  }
+
+  // ── Fix and import ONE skipped row of a committed batch (2026-11-30) ─────────────────────────────
+  /**
+   * The review page's "Fix and import": the operator corrects the row (or fixes the setup, e.g. a rep's partner
+   * code) and imports just that row, without rebuilding a file. The row is re-checked against TODAY's data with
+   * the same classifier as staging, then applied with the same handler as Commit, in its own transaction (#8).
+   * If it still misses the minimum, the edits are kept and the row stays skipped with its new reason. A row that
+   * is already imported is refused, so nothing is created twice.
+   */
+  async importSingleRow(id: string, rowId: string, dto: ImportSingleRowDto, user: AuthUser) {
+    const batch = await this.findOne(id);
+    if (batch.status !== 'committed') {
+      throw new ConflictException('This import is not committed yet. Use Edit data on the row; it is imported when you commit.');
+    }
+    const row = batch.import_rows.find((r) => r.id === rowId);
+    if (!row) throw new NotFoundException('Row not found in this import');
+    if (row.match_status === 'matched') {
+      throw new ConflictException(`Row ${row.row_number} is already imported.`);
+    }
+    const kind = pairingKind(batch.source_type, batch.import_type);
+    if (!kind) throw new UnprocessableEntityException('This kind of import is no longer supported.');
+
+    const types = fieldTypesFor(batch.source_type, batch.import_type);
+    const edited: RawRow = { ...(row.mapped_data as RawRow), ...(dto.mapped_data ?? {}) };
+    delete edited[IMPORT_WARNINGS_KEY]; // recomputed below
+    const mapped = cleanMappedRow(edited, types);
+    const [c] = await this.classifyAll(kind, [mapped], batch.client_id, batch.create_missing);
+    const held = kind === 'bulk_sales' && c.match_status === 'duplicate';
+
+    if (c.match_status !== 'matched' && !held) {
+      // Still missing something: keep the edits and the new reason, the row stays skipped.
+      const updated = await this.prisma.importRow.update({
+        where: { id: row.id },
+        data: { mapped_data: mapped as Prisma.InputJsonValue, issue: c.issue, resolved_by: user.id },
+      });
+      return { imported: false, row: updated };
+    }
+
+    const ctx = await this.buildCommitContext(kind, batch.create_missing);
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const entityId = await this.applyRow(tx, kind, c.matched_entity_id ?? row.matched_entity_id, mapped, user, id, ctx);
+      const issue = held ? [c.issue, HELD_ON_COMMIT_NOTE].filter(Boolean).join('\n') : c.issue;
+      const saved = await tx.importRow.update({
+        where: { id: row.id },
+        data: {
+          mapped_data: mapped as Prisma.InputJsonValue,
+          match_status: 'matched',
+          matched_entity_id: entityId,
+          issue,
+          resolved_by: user.id,
+        },
+      });
+      await this.recountBatch(tx, id);
+      return saved;
+    });
+    await this.audit.log({
+      actorId: user.id,
+      entityType: 'import_batches',
+      entityId: id,
+      action: 'import_row',
+      after: { row_number: row.row_number, entity_id: updated.matched_entity_id, held },
+    });
+    if (kind === 'bulk_sales' && updated.matched_entity_id) {
+      await this.sales.notifyDuplicateFlagged([updated.matched_entity_id]);
+    }
+    return { imported: true, row: updated };
   }
 
   // ── Reconcile ───────────────────────────────────────────────────────────────────────
