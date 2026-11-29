@@ -51,6 +51,7 @@ const MyPayStatementsPage = lazy(() => import('../features/payrun/pages/MyPaySta
 const PayRunDetailPage = lazy(() => import('../features/payrun/pages/PayRunDetailPage'));
 const BillingListPage = lazy(() => import('../features/billing/pages/BillingListPage'));
 const StatementDetailPage = lazy(() => import('../features/billing/pages/StatementDetailPage'));
+const BillingExportPage = lazy(() => import('../features/billing/pages/BillingExportPage'));
 const ExpenseDocsListPage = lazy(() => import('../features/expenseDocs/pages/ExpenseDocsListPage'));
 const ExpenseDocDetailPage = lazy(() => import('../features/expenseDocs/pages/ExpenseDocDetailPage'));
 const DocumentsListPage = lazy(() => import('../features/documents/pages/DocumentsListPage'));
@@ -139,6 +140,7 @@ export const router = createBrowserRouter([
           // Clawbacks + reconciliation are hidden by client decision (2026-11-16); the code and data are kept.
           { path: 'clawbacks/*', element: <Navigate to="/" replace /> },
           { path: 'billing', element: lazyEl(<BillingListPage />) },
+          { path: 'billing/export', element: lazyEl(<BillingExportPage />) },
           { path: 'billing/statements/:id', element: lazyEl(<StatementDetailPage />) },
           { path: 'billing/expense-documents', element: lazyEl(<ExpenseDocsListPage />) },
           { path: 'billing/expense-documents/:id', element: lazyEl(<ExpenseDocDetailPage />) },

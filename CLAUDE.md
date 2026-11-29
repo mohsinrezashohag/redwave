@@ -729,6 +729,11 @@ surrounding code.
    A product priced by **no** kind at all is a **422 carrying `unpriced[]`** — never a zero and
    never a dropped line. Bundles are additive and optional: a missing bundle rate is simply not
    applied, not an error.
+   **The billing data export (2026-11-30)**, `POST /v1/billing-exports` (`billing:export`), page `/billing/export`,
+   prices ANY date range (one client or all) through the SAME `StatementService.priceClientWindow` as a
+   statement, and numbers, freezes and stores nothing. It is the one place an unpriced product does not 422 (one
+   missing rate must not block every client): it is listed per line (`missing_rates`) and per client
+   (`unpriced`), shown in a banner and in the file, never silently zero.
 
 4. **`customer_name` is DERIVED** from `customer_first_name` + `customer_last_name` in one helper,
    so the stored pair and the display name cannot drift. Sales entered before the split are split

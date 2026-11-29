@@ -25,7 +25,10 @@ function Flag({ on }: { on: boolean }) {
 /** A money cell; a null component (a legacy line) reads as an em dash rather than a misleading 0.00. */
 const amount = (v: string | null, currency: string) => (v === null ? '—' : money(v, currency));
 
-export function StatementLinesTable({ lines, currency = 'CAD' }: { lines: ClientStatementLine[]; currency?: string }) {
+/** An issued line, or a draft/export line (no id yet: keyed by its sale). */
+export type StatementLineView = Omit<ClientStatementLine, 'id' | 'statement_id'> & { id?: string };
+
+export function StatementLinesTable({ lines, currency = 'CAD' }: { lines: StatementLineView[]; currency?: string }) {
   const showOther = lines.some((l) => l.other_total !== null && Number(l.other_total) !== 0);
 
   return (
@@ -52,7 +55,7 @@ export function StatementLinesTable({ lines, currency = 'CAD' }: { lines: Client
       </THead>
       <TBody>
         {lines.map((l) => (
-          <TR key={l.id}>
+          <TR key={l.id ?? l.sale_id}>
             <TD><span className="mono">{l.sale_date ? displayDate(l.sale_date) : '—'}</span></TD>
             <TD>
               <div>{l.rep_name ?? '—'}</div>

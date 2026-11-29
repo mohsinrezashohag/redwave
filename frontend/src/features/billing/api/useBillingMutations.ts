@@ -9,7 +9,15 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../api/client';
 import { unwrap } from '../../../lib/query/unwrap';
 import { billingKeys } from './keys';
-import type { BulkStatementResult, ClientInvoice, ClientStatement, GenerateBillingBody, StatementPreview } from '../billing.types';
+import type {
+  BillingRangeExport,
+  BillingRangeExportBody,
+  BulkStatementResult,
+  ClientInvoice,
+  ClientStatement,
+  GenerateBillingBody,
+  StatementPreview,
+} from '../billing.types';
 
 export function usePreviewStatement() {
   return useMutation({
@@ -50,5 +58,13 @@ export function useGenerateAllStatements() {
         api.POST('/v1/billing-periods/{id}/statements/generate-all', { params: { path: { id: periodId } } }),
       ),
     onSuccess: () => qc.invalidateQueries({ queryKey: billingKeys.all }),
+  });
+}
+
+/** Billing data for any date range, client-wise (billing:export). Read-only and audited; nothing is issued. */
+export function useBillingRangeExport() {
+  return useMutation({
+    mutationFn: (body: BillingRangeExportBody) =>
+      unwrap<BillingRangeExport>(api.POST('/v1/billing-exports', { body })),
   });
 }

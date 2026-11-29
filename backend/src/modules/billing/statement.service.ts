@@ -20,7 +20,9 @@ import { Decimal } from 'decimal.js';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../common/audit/audit.service';
 import { NOTIFICATION_EMITTER, NotificationEmitter } from '../../common/notifications/notification-emitter';
-import { selectEffectiveRate } from '../../common/effective-dating';
+import { dateOnly, selectEffectiveRate } from '../../common/effective-dating';
+import { DomainError } from '../../common/errors/domain-error';
+import { UNASSIGNED_CLIENT_CODE } from '../../common/placeholders/placeholders';
 import { formatMoney } from '../../common/money/money';
 import { winnipegDateOnly } from '../../common/timezone';
 import { FxRateService } from '../../common/fx/fx-rate.service';
@@ -45,6 +47,8 @@ const HOME_PHONE_KEY = 'home_phone';
 const INTERNET_BEHAVIOURS = new Set(['internet', 'greenfield']);
 
 const ZERO = new Decimal(0);
+/** The billing data export covers at most a year (366 days), so one request stays bounded. */
+const MAX_EXPORT_DAYS = 365;
 const dateIso = (d: Date): string => d.toISOString().slice(0, 10);
 
 /**
@@ -202,13 +206,39 @@ export class StatementService {
       throw new NotFoundException('Billing period not found');
     }
 
+    const priced = await this.priceClientWindow(client, period.start_date, period.end_date);
+    // Never silently under-bill: a sold product with no effective rate aborts generation. — decision #2
+    if (priced.unpriced.length > 0) {
+      throw new UnprocessableEntityException({
+        message: 'cannot generate: some sold products have no effective client_billing_rate',
+        unpriced: priced.unpriced.map(({ product_id, product_name, sale_date }) => ({ product_id, product_name, sale_date })),
+      });
+    }
+    return { client, period, draft: priced.draft, spiffWindow: priced.spiffWindow };
+  }
+
+  /**
+   * Price a client's confirmed sales whose sale_date falls in [from, to] (#7). The ONE pricing path: a billing
+   * week (statement / invoice) and a free date range (the billing data export) both come through here, so the
+   * two can never disagree. Returns what could not be priced instead of throwing; each caller decides.
+   */
+  private async priceClientWindow(
+    client: { id: string; client_code: string; currency: string },
+    from: Date,
+    to: Date,
+  ): Promise<{
+    draft: StatementDraft;
+    spiffWindow: { from: Date; to: Date | null } | null;
+    unpriced: { sale_id: string; product_id: string; product_name: string; sale_date: string }[];
+  }> {
+    const clientId = client.id;
     // Confirmed sales only (validated/in_pay_run/paid); sale_date governs which bill it lands in (#7). Items
     // that were clawed back are excluded (cancelled/reversed → not billed). — decision #4
     const sales = await this.prisma.sale.findMany({
       where: {
         client_id: clientId,
         status: { in: ['validated', 'in_pay_run', 'paid'] },
-        sale_date: { gte: period.start_date, lte: period.end_date },
+        sale_date: { gte: from, lte: to },
       },
       select: {
         id: true,
@@ -278,7 +308,7 @@ export class StatementService {
     }
     const typeLabels = new Map(catalogue.map((t) => [t.key, t.label]));
 
-    const unpriced: { product_id: string; product_name: string; sale_date: string }[] = [];
+    const unpriced: { sale_id: string; product_id: string; product_name: string; sale_date: string }[] = [];
     const saleInputs: SaleInput[] = [];
     const spiffWindows = new Map<string, { from: Date; to: Date | null }>();
 
@@ -318,7 +348,7 @@ export class StatementService {
 
         // A product with NO rate from any kind is an under-bill; TV/HP are resolved below, so defer them.
         if (!amount && item.product_type !== TV_KEY && item.product_type !== HOME_PHONE_KEY) {
-          unpriced.push({ product_id: item.product_id, product_name: item.product.name, sale_date: dateIso(sale.sale_date) });
+          unpriced.push({ sale_id: sale.id, product_id: item.product_id, product_name: item.product.name, sale_date: dateIso(sale.sale_date) });
         }
       }
 
@@ -334,7 +364,7 @@ export class StatementService {
         const unresolvedTv = item.product_type === TV_KEY && !tvAddon && tvProductRate === null;
         const unresolvedHp = item.product_type === HOME_PHONE_KEY && !hpAddon && hpProductRate === null;
         if (unresolvedTv || unresolvedHp) {
-          unpriced.push({ product_id: item.product_id, product_name: item.product.name, sale_date: dateIso(sale.sale_date) });
+          unpriced.push({ sale_id: sale.id, product_id: item.product_id, product_name: item.product.name, sale_date: dateIso(sale.sale_date) });
         }
       }
 
@@ -381,19 +411,83 @@ export class StatementService {
       });
     }
 
-    // Never silently under-bill: a sold product with no effective rate aborts generation. — decision #2
-    if (unpriced.length > 0) {
-      throw new UnprocessableEntityException({
-        message: 'cannot generate: some sold products have no effective client_billing_rate',
-        unpriced,
-      });
-    }
-
     // Only a SINGLE applied spiff can be labelled honestly in one column header; several distinct windows
     // in one week → no range shown (the renderer falls back to the bill week).
     const spiffWindow = spiffWindows.size === 1 ? [...spiffWindows.values()][0] : null;
 
-    return { client, period, draft: buildStatement(saleInputs), spiffWindow };
+    return { draft: buildStatement(saleInputs), spiffWindow, unpriced };
+  }
+
+  /**
+   * The BILLING DATA EXPORT (App Review Feedback 2026-11-13, High): billing is prepared offline, so the app
+   * hands over each client's billable sales for ANY date range, priced exactly like a statement
+   * (`priceClientWindow`) but with no number minted, no FX frozen and nothing stored. One client, or every
+   * active client that has sales in the range. A product with no billing rate does NOT abort the export (one
+   * missing rate must not block every client); it is never silent either: the line names it in
+   * `missing_rates` and the client lists it in `unpriced`, so the UI shows it and the file carries it.
+   * Billing stream only (#3). Audited.
+   */
+  async exportRange(dto: { date_from: string; date_to: string; client_id?: string }, actorId: string) {
+    if (dto.date_from > dto.date_to) {
+      throw new DomainError('BILLING_RANGE_INVALID', 'The start date must be on or before the end date.');
+    }
+    const from = dateOnly(dto.date_from);
+    const to = dateOnly(dto.date_to);
+    if ((to.getTime() - from.getTime()) / 86_400_000 > MAX_EXPORT_DAYS) {
+      throw new DomainError('BILLING_RANGE_TOO_LONG', `Choose a range of at most ${MAX_EXPORT_DAYS + 1} days.`);
+    }
+
+    const clients = await this.prisma.client.findMany({
+      where: dto.client_id
+        ? { id: dto.client_id }
+        : { is_active: true, client_code: { not: UNASSIGNED_CLIENT_CODE } }, // the import placeholder is never billed
+      select: { id: true, client_code: true, name: true, currency: true },
+      orderBy: { name: 'asc' },
+    });
+    if (dto.client_id && clients.length === 0) throw new NotFoundException('Client not found');
+
+    const out = [];
+    for (const client of clients) {
+      const priced = await this.priceClientWindow(client, from, to);
+      if (!dto.client_id && priced.draft.lines.length === 0 && priced.unpriced.length === 0) continue;
+      const missingBySale = new Map<string, string[]>();
+      for (const u of priced.unpriced) {
+        const names = missingBySale.get(u.sale_id) ?? [];
+        if (!names.includes(u.product_name)) names.push(u.product_name);
+        missingBySale.set(u.sale_id, names);
+      }
+      const lines = priced.draft.lines.map((l) => ({
+        ...lineToMoneyStrings(l),
+        sale_id: l.sale_id,
+        missing_rates: missingBySale.get(l.sale_id) ?? [],
+      }));
+      out.push({
+        client_id: client.id,
+        client_code: client.client_code,
+        client_name: client.name,
+        currency: client.currency,
+        line_count: lines.length,
+        total_amount: formatMoney(priced.draft.total_amount),
+        unpriced: priced.unpriced.map(({ product_id, product_name, sale_date }) => ({ product_id, product_name, sale_date })),
+        lines,
+      });
+    }
+
+    await this.audit.log({
+      actorId,
+      entityType: 'billing',
+      entityId: dto.client_id ?? 'all-clients',
+      action: 'export',
+      after: {
+        kind: 'billing_range_export',
+        date_from: dto.date_from,
+        date_to: dto.date_to,
+        client_id: dto.client_id ?? null,
+        clients: out.length,
+        lines: out.reduce((n, c) => n + c.line_count, 0),
+      },
+    });
+    return { date_from: dto.date_from, date_to: dto.date_to, clients: out };
   }
 
   /**

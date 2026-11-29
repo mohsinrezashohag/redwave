@@ -5,8 +5,8 @@
  * `billing:view` to see; `billing:create` to generate. 403 → AccessDenied; the server is the real gate (§5).
  */
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Download, FileText, Layers } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Download, FileDown, FileText, Layers } from 'lucide-react';
 import { Badge, Button, IconButton, PageHeader, useToast } from '../../../components/ui';
 import { DataTable, type DataColumn } from '../../../components/data/DataTable';
 import { useCan } from '../../../auth/useCan';
@@ -27,6 +27,8 @@ import styles from '../components/billing.module.css';
 export default function BillingListPage() {
   const canView = useCan('billing:view');
   const canCreate = useCan('billing:create');
+  const canExport = useCan('billing:export');
+  const navigate = useNavigate();
   const { toast } = useToast();
   const onError = useApiErrorToast();
   const [clientId, setClientId] = useState<string | undefined>();
@@ -72,16 +74,26 @@ export default function BillingListPage() {
         title="Billing & Statements"
         subtitle="Generate and view what Redwave bills each program partner (CAD, no GST). Priced by the server from client billing rates. This screen computes nothing."
         actions={
-          canCreate ? (
+          canCreate || canExport ? (
             <>
+              {/* The billing data export (2026-11-30): billing is prepared offline from it, so it leads. */}
+              {canExport && (
+                <Button variant="primary" leftIcon={<FileDown size={16} />} onClick={() => navigate('/billing/export')}>
+                  Export billing data
+                </Button>
+              )}
+              {canCreate && (
+              <>
               {/* Bulk first in the DOM but visually secondary: the whole-week run is the common case, the
                   single-client one stays the primary deliberate action (and the only way to re-issue). */}
               <Button variant="secondary" leftIcon={<Layers size={16} />} onClick={() => setBulkOpen(true)}>
                 Generate all
               </Button>
-              <Button variant="primary" leftIcon={<FileText size={16} />} onClick={() => setGenerateOpen(true)}>
+              <Button variant="secondary" leftIcon={<FileText size={16} />} onClick={() => setGenerateOpen(true)}>
                 Generate statement
               </Button>
+              </>
+              )}
             </>
           ) : undefined
         }

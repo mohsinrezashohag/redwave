@@ -278,6 +278,9 @@ export class StatementPreviewLineResponse {
   @ApiProperty({ type: String, example: '2026-06-29' })
   sale_date!: string;
 
+  @ApiProperty({ type: String, nullable: true, description: "The partner-facing Agent ID (e.g. Redwave20); the client's roster is keyed by it." })
+  rep_external_code!: string | null;
+
   @ApiProperty()
   rep_code!: string;
 
