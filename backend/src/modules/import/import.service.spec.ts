@@ -767,3 +767,64 @@ describe('ImportService.commit — partial commit (2026-11-30)', () => {
     await expect(service.commit('b1', user)).rejects.toThrow(/Nothing in this file can be imported/);
   });
 });
+
+describe('ImportService.importSingleRow — fix and import one skipped row (2026-11-30)', () => {
+  const live = { client_code: 'VF', rep_code: 'REDWAVE63', product_types: 'internet', sale_date: '2026-11-24', customer_name: 'Christy Barlund' };
+  const committed = (row: Record<string, unknown>) =>
+    stagedBatch({ status: 'committed', source_type: 'sales_entry', client_id: null, import_rows: [{ id: 'r1', row_number: 1, ...row }] });
+  const arrangeLive = (repKnown: boolean) => {
+    const h = make();
+    h.prisma.client.findMany.mockResolvedValue([{ id: 'c1', client_code: 'VF', name: 'Valley Fiber' }]);
+    h.prisma.rep.findMany.mockResolvedValue(repKnown ? [{ rep_code: 'RW063', external_code: 'REDWAVE63', full_name: 'New Rep', status: 'active' }] : []);
+    h.prisma.product.findMany.mockResolvedValue([{ client_id: 'c1', product_type: 'internet', name: 'Fibre' }]);
+    (h.prisma as Record<string, unknown>).importRow = { update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'r1', row_number: 1, ...data })) };
+    h.tx.importRow.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'r1', row_number: 1, ...data }));
+    return h;
+  };
+
+  it('imports the row once the setup is fixed (e.g. the partner code now exists)', async () => {
+    const { service, prisma, tx, sales } = arrangeLive(true);
+    prisma.importBatch.findUnique.mockResolvedValue(committed({ match_status: 'ignored', issue: 'Rep: "REDWAVE63" was not found.', mapped_data: live }));
+    const res = await service.importSingleRow('b1', 'r1', {}, user);
+    expect(res.imported).toBe(true);
+    expect(sales.createWithinTx).toHaveBeenCalledTimes(1);
+    expect(tx.importRow.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ match_status: 'matched', matched_entity_id: 'sale-L' }) }));
+  });
+
+  it('keeps the edits and returns the new reason when it still misses something', async () => {
+    const { service, prisma, sales } = arrangeLive(false);
+    prisma.importBatch.findUnique.mockResolvedValue(committed({ match_status: 'ignored', issue: 'x', mapped_data: live }));
+    const res = await service.importSingleRow('b1', 'r1', { mapped_data: { customer_name: 'Christy B.' } }, user);
+    expect(res.imported).toBe(false);
+    expect(res.row.issue).toMatch(/^Rep: "REDWAVE63" was not found among active reps/);
+    expect(sales.createWithinTx).not.toHaveBeenCalled();
+  });
+
+  it('never imports a row twice, and only works on a committed import', async () => {
+    const { service, prisma } = arrangeLive(true);
+    prisma.importBatch.findUnique.mockResolvedValue(committed({ match_status: 'matched', mapped_data: live }));
+    await expect(service.importSingleRow('b1', 'r1', {}, user)).rejects.toThrow(/already imported/);
+    prisma.importBatch.findUnique.mockResolvedValue(stagedBatch({ source_type: 'sales_entry', import_rows: [{ id: 'r1', row_number: 1, match_status: 'error', mapped_data: live }] }));
+    await expect(service.importSingleRow('b1', 'r1', {}, user)).rejects.toThrow(/not committed yet/);
+  });
+});
+
+describe('ImportService.errorReport — re-importable, includes rows skipped at commit (2026-11-30)', () => {
+  it('lists skipped rows with their reason and one column per value', async () => {
+    const { service, prisma } = make();
+    prisma.importBatch.findUnique.mockResolvedValue(
+      stagedBatch({
+        status: 'committed',
+        import_rows: [
+          { id: 'a', row_number: 1, match_status: 'matched', issue: null, mapped_data: { customer_name: 'Brooke Peden', rep_code: 'REDWAVE23' } },
+          { id: 'b', row_number: 2, match_status: 'ignored', issue: 'Rep: "REDWAVE63" was not found among active reps.', mapped_data: { customer_name: 'Christy Barlund', rep_code: 'REDWAVE63', street: '—', __import_warnings: [] } },
+        ],
+      }),
+    );
+    const csv = await service.errorReport('b1');
+    const [header, line, ...rest] = csv.split('\r\n');
+    expect(header).toBe('row_number,reason,customer_name,rep_code,street');
+    expect(line).toBe('2,"Rep: ""REDWAVE63"" was not found among active reps.",Christy Barlund,REDWAVE63,');
+    expect(rest).toHaveLength(0); // the imported row is not in it
+  });
+});

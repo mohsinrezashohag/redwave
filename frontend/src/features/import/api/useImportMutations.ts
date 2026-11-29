@@ -16,6 +16,7 @@ import type {
   ImportBatch,
   ImportFieldMapping,
   ImportPreview,
+  ImportSingleRowResult,
   ImportSourceType,
   ImportType,
   ReconcileBody,
@@ -121,4 +122,19 @@ export async function downloadErrorReport(id: string): Promise<void> {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+/**
+ * Fix and import ONE skipped row of a committed import (2026-11-30). Sends only the corrected values; the
+ * server re-checks the row against today's data and imports it, or returns the new reason on `row.issue`.
+ */
+export function useImportSingleRow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, rowId, mappedData }: { id: string; rowId: string; mappedData: Record<string, string> }) =>
+      unwrap<ImportSingleRowResult>(
+        api.POST('/v1/imports/{id}/rows/{rowId}/import', { params: { path: { id, rowId } }, body: { mapped_data: mappedData } }),
+      ),
+    onSuccess: () => qc.invalidateQueries({ queryKey: importKeys.all }),
+  });
 }

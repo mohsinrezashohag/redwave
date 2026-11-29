@@ -23,7 +23,7 @@ import { StepIndicator, type StepState } from '../components/StepIndicator';
 import { ImportRowsTable } from '../components/ImportRowsTable';
 import { MappingEditor } from '../components/MappingEditor';
 import { MatchSaleModal } from '../components/MatchSaleModal';
-import { ReconcileEditModal } from '../components/ReconcileEditModal';
+import { RowFixModal } from '../components/RowFixModal';
 import { CommitConfirmModal } from '../components/CommitConfirmModal';
 import { IssueGroupsBanner } from '../components/IssueGroupsBanner';
 import { FileSummaryBanner } from '../components/FileSummaryBanner';
@@ -192,11 +192,11 @@ export default function ImportDetailPage() {
           />
         }
       >
-        <ImportRowsTable batch={batch} kind={kind} canEdit={canEdit} onMatch={setMatchRow} onEdit={setEditRow} onIgnore={onIgnore} onAcceptDuplicate={canApprove ? onAcceptDuplicate : undefined} filter={rowFilter} />
+        <ImportRowsTable batch={batch} kind={kind} canEdit={canEdit} onMatch={setMatchRow} onEdit={setEditRow} onIgnore={onIgnore} onAcceptDuplicate={canApprove ? onAcceptDuplicate : undefined} canApprove={canApprove} filter={rowFilter} />
       </Card>
 
       <MatchSaleModal batchId={batch.id} row={matchRow} clientId={batch.client_id} onClose={() => setMatchRow(null)} />
-      <ReconcileEditModal batchId={batch.id} row={editRow} onClose={() => setEditRow(null)} />
+      <RowFixModal batchId={batch.id} kind={kind} row={editRow} committed={committed} onClose={() => setEditRow(null)} />
       <CommitConfirmModal batchId={batch.id} kind={kind} counts={sc} open={commitOpen} onClose={() => setCommitOpen(false)} />
     </div>
   );

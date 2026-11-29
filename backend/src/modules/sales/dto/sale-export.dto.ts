@@ -42,7 +42,7 @@ export class SaleExportFilters {
   @Matches(DATE, { message: 'date_to must be a YYYY-MM-DD date' })
   date_to?: string;
 
-  @ApiPropertyOptional({ description: 'Sale ID or customer name contains.' })
+  @ApiPropertyOptional({ description: 'Sale ID, customer, address, client (name or code) or rep (name, rep code or partner code) contains.' })
   @IsOptional()
   @IsString()
   @MaxLength(100)

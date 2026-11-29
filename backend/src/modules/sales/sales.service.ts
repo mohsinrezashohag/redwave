@@ -1156,10 +1156,19 @@ export class SalesService {
     if (query.date_from) and.push({ sale_date: { gte: dateOnly(query.date_from) } });
     if (query.date_to) and.push({ sale_date: { lte: dateOnly(query.date_to) } });
     if (query.search) {
+      // Search finds a sale by its ID, customer, address, client (name or code) or rep (name, rep code or
+      // partner code). It used to read only the Sale ID and customer, so typing a client's name found nothing.
+      // Scope still applies (the rep filter above is ANDed). — 2026-11-30
+      const q = query.search.trim();
+      const has = { contains: q, mode: 'insensitive' as const };
       and.push({
         OR: [
-          { sale_code: { contains: query.search, mode: 'insensitive' } },
-          { customer_name: { contains: query.search, mode: 'insensitive' } },
+          { sale_code: has },
+          { customer_name: has },
+          { street: has },
+          { city: has },
+          { client: { OR: [{ name: has }, { client_code: has }] } },
+          { rep: { OR: [{ full_name: has }, { rep_code: has }, { external_code: has }] } },
         ],
       });
     }

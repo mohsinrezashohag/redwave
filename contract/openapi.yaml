@@ -3967,7 +3967,8 @@ paths:
         - name: search
           required: false
           in: query
-          description: Sale ID or customer name contains.
+          description: Sale ID, customer, address, client (name or code) or rep (name, rep
+            code or partner code) contains.
           schema:
             type: string
         - name: has_import_warnings
@@ -7898,6 +7899,46 @@ paths:
         "422": *a304
       security: *a305
       summary: Resolve unmatched/ambiguous rows
+      tags: *a306
+  /v1/imports/{id}/rows/{rowId}/import:
+    post:
+      description: Requires import:approve. Applies the corrected values, re-checks
+        the row against current data and imports it if it now meets the minimum;
+        otherwise keeps the edits and returns the new reason. An imported row is
+        refused (409).
+      operationId: ImportController_importRow_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: rowId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportSingleRowDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportSingleRowResponse"
+        "400": *a299
+        "401": *a300
+        "403": *a301
+        "404": *a302
+        "409": *a303
+        "422": *a304
+      security: *a305
+      summary: Fix and import one skipped row of a committed import (2026-11-30)
       tags: *a306
   /v1/imports/{id}/commit:
     post:
@@ -12615,7 +12656,8 @@ components:
           example: 2026-11-30
         search:
           type: string
-          description: Sale ID or customer name contains.
+          description: Sale ID, customer, address, client (name or code) or rep (name, rep
+            code or partner code) contains.
         has_import_warnings:
           type: string
           enum:
@@ -16855,6 +16897,26 @@ components:
             $ref: "#/components/schemas/RowResolution"
       required:
         - resolutions
+    ImportSingleRowDto:
+      type: object
+      properties:
+        mapped_data:
+          type: object
+          additionalProperties: true
+          description: 'Corrected values, by system field (e.g. { "rep_code": "Redwave63"
+            }). Omitted = re-check as is.'
+    ImportSingleRowResponse:
+      type: object
+      properties:
+        imported:
+          type: boolean
+          description: True when the row was imported; false when it still misses
+            something (see row.issue).
+        row:
+          $ref: "#/components/schemas/ImportRowResponse"
+      required:
+        - imported
+        - row
     ImportFieldMappingResponse:
       type: object
       properties:
