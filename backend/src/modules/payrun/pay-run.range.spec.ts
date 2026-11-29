@@ -184,6 +184,8 @@ function build(opts: { beforeClaim?: (state: { sales: { id: string; status: stri
       }),
     },
     sale: {
+      // The draft's "sales with missing import data" count (2026-11-30): none in these fixtures.
+      count: jest.fn(async () => 0),
       findMany: jest.fn(async ({ where, distinct }: { where: Row; distinct?: string[] }) => {
         const rows = state.sales.filter((s) => matches(s as unknown as Row, where));
         if (distinct?.includes('rep_id')) {

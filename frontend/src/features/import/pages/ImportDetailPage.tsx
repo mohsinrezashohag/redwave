@@ -9,7 +9,7 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Download, Lock } from 'lucide-react';
-import { Banner, Button, Card, PageHeader, StatCard, TableError, TableSkeleton, useToast } from '../../../components/ui';
+import { Banner, Button, Card, PageHeader, SegmentedControl, StatCard, TableError, TableSkeleton, useToast } from '../../../components/ui';
 import { useCan } from '../../../auth/useCan';
 import { isForbidden, useApiErrorToast, isNotFound } from '../../../lib/api/apiError';
 import { RecordNotFound } from '../../../components/data/RecordNotFound';
@@ -26,7 +26,8 @@ import { MatchSaleModal } from '../components/MatchSaleModal';
 import { ReconcileEditModal } from '../components/ReconcileEditModal';
 import { CommitConfirmModal } from '../components/CommitConfirmModal';
 import { IssueGroupsBanner } from '../components/IssueGroupsBanner';
-import { countsOf, outstandingCount } from '../import.logic';
+import { FileSummaryBanner } from '../components/FileSummaryBanner';
+import { countsOf, outstandingCount, type RowBucket } from '../import.logic';
 import { issueGroupsOf, kindOf } from '../import.types';
 import styles from '../components/import.module.css';
 import type { ImportRow } from '../import.types';
@@ -45,6 +46,7 @@ export default function ImportDetailPage() {
   const [matchRow, setMatchRow] = useState<ImportRow | null>(null);
   const [editRow, setEditRow] = useState<ImportRow | null>(null);
   const [commitOpen, setCommitOpen] = useState(false);
+  const [rowFilter, setRowFilter] = useState<RowBucket | 'all'>('all');
 
   if (!canView || isForbidden(q.error)) {
     return <AccessDenied message="Viewing imports requires the import view permission." />;
@@ -73,6 +75,9 @@ export default function ImportDetailPage() {
   const kind = kindOf(batch);
   const counts = countsOf(batch);
   const outstanding = outstandingCount(batch);
+  // Partial commit (2026-11-30): everything usable is imported; only a batch with nothing usable is blocked.
+  const sc = batch.summary.counts;
+  const importable = sc.ready + sc.with_warnings + sc.held;
   const issueGroups = issueGroupsOf(batch.error_summary);
   const staged = batch.status === 'staged';
   const committed = batch.status === 'committed';
@@ -119,8 +124,8 @@ export default function ImportDetailPage() {
           <>
             <Button variant="tertiary" leftIcon={<ArrowLeft size={16} />} onClick={() => navigate('/import')}>Imports</Button>
             {staged && canApprove && (
-              <Button variant="primary" leftIcon={<Lock size={16} />} disabled={outstanding > 0} onClick={() => setCommitOpen(true)}>
-                Commit
+              <Button variant="primary" leftIcon={<Lock size={16} />} disabled={importable === 0} onClick={() => setCommitOpen(true)}>
+                {importable > 0 ? `Commit ${importable} row${importable === 1 ? '' : 's'}` : 'Commit'}
               </Button>
             )}
           </>
@@ -129,25 +134,17 @@ export default function ImportDetailPage() {
 
       <StepIndicator steps={steps} />
 
-      {committed ? (
+      {committed && (
         <Banner tone="success" title="Committed and locked">
-          Applied {batch.matched_rows} matched row(s){batch.committed_at ? ` on ${displayDate(batch.committed_at)}` : ''}. This batch is read-only; re-committing is a no-op.
-        </Banner>
-      ) : outstanding > 0 ? (
-        // Prefer the SERVER'S grouped problems — one entry per distinct issue, each naming the fix. Fall
-        // back to the generic count only when an older batch has no groups stored.
-        issueGroups.length > 0 ? (
-          <IssueGroupsBanner groups={issueGroups} />
-        ) : (
-          <Banner tone="warning" title={`${outstanding} row(s) still need reconciliation`}>
-            Resolve every unmatched / duplicate / error row (match, accept, edit, or ignore) before committing. The server blocks a commit while any remain.
-          </Banner>
-        )
-      ) : (
-        <Banner tone="info" title="Ready to commit">
-          All rows are reconciled. Committing applies the matched rows atomically.
+          Imported{batch.committed_at ? ` on ${displayDate(batch.committed_at)}` : ''}. This batch is read-only; re-committing does nothing.
         </Banner>
       )}
+
+      {/* What's missing in this file, at the top (2026-11-30): counts, missing columns, what to set up. */}
+      <FileSummaryBanner summary={batch.summary} committed={committed} />
+
+      {/* The rows that will be skipped, grouped one entry per distinct reason. Not a blocker any more. */}
+      {!committed && outstanding > 0 && issueGroups.length > 0 && <IssueGroupsBanner groups={issueGroups} blocking={false} />}
 
       {kind?.needsReconcileTotal && (
         <p className={styles.note}>
@@ -156,15 +153,15 @@ export default function ImportDetailPage() {
       )}
 
       <div className={styles.summary}>
-        <StatCard label="Total rows" value={String(counts.total)} />
-        <StatCard label="Matched" value={String(counts.matched)} />
-        <StatCard label="Outstanding" value={String(outstanding)} />
-        <StatCard label="Ignored" value={String(counts.ignored)} />
+        <StatCard label="Ready" value={String(sc.ready)} />
+        <StatCard label="With missing data" value={String(sc.with_warnings)} />
+        <StatCard label="Held (possible duplicates)" value={String(sc.held)} />
+        <StatCard label="Skipped" value={String(sc.skipped)} />
       </div>
 
       {staged && canEdit && <MappingEditor batch={batch} kind={kind} />}
 
-      {outstanding > 0 && (
+      {(sc.skipped > 0 || sc.with_warnings > 0 || outstanding > 0) && (
         <div>
           <Button
             variant="tertiary"
@@ -177,13 +174,30 @@ export default function ImportDetailPage() {
         </div>
       )}
 
-      <Card title="Rows" flush>
-        <ImportRowsTable batch={batch} kind={kind} canEdit={canEdit} onMatch={setMatchRow} onEdit={setEditRow} onIgnore={onIgnore} onAcceptDuplicate={canApprove ? onAcceptDuplicate : undefined} />
+      <Card
+        title="Rows"
+        flush
+        actions={
+          <SegmentedControl
+            ariaLabel="Show rows"
+            size="sm"
+            value={rowFilter}
+            onChange={setRowFilter}
+            options={[
+              { value: 'all', label: `All (${counts.total})` },
+              { value: 'warnings', label: `Missing data (${sc.with_warnings})` },
+              { value: 'held', label: `Held (${sc.held})` },
+              { value: 'skipped', label: `Skipped (${sc.skipped})` },
+            ]}
+          />
+        }
+      >
+        <ImportRowsTable batch={batch} kind={kind} canEdit={canEdit} onMatch={setMatchRow} onEdit={setEditRow} onIgnore={onIgnore} onAcceptDuplicate={canApprove ? onAcceptDuplicate : undefined} filter={rowFilter} />
       </Card>
 
       <MatchSaleModal batchId={batch.id} row={matchRow} clientId={batch.client_id} onClose={() => setMatchRow(null)} />
       <ReconcileEditModal batchId={batch.id} row={editRow} onClose={() => setEditRow(null)} />
-      <CommitConfirmModal batchId={batch.id} kind={kind} matchedCount={counts.matched} open={commitOpen} onClose={() => setCommitOpen(false)} />
+      <CommitConfirmModal batchId={batch.id} kind={kind} counts={sc} open={commitOpen} onClose={() => setCommitOpen(false)} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { SaleStatus } from '@prisma/client';
-import { IsEnum, IsOptional, IsUUID, Matches } from 'class-validator';
+import { IsEnum, IsIn, IsOptional, IsUUID, Matches } from 'class-validator';
 import { PaginationQuery } from '../../../common/pagination/pagination.query';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -31,4 +31,9 @@ export class ListSalesQuery extends PaginationQuery {
   @IsOptional()
   @Matches(DATE, { message: 'date_to must be a YYYY-MM-DD date' })
   date_to?: string;
+
+  @ApiPropertyOptional({ enum: ['true'], description: 'Only sales an import created with data left empty, not yet checked (2026-11-30).' })
+  @IsOptional()
+  @IsIn(['true'])
+  has_import_warnings?: string;
 }

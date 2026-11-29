@@ -25,6 +25,7 @@ import {
   FormField,
   Input,
   MultiSelect,
+  PrivateInput,
   Select,
   SelectWithOther,
   Switch,
@@ -67,6 +68,7 @@ const makeSchema = (requireRep: boolean) =>
       city_choice: z.string().min(1, 'Select a city'),
       city_other: z.string().max(100).optional(),
       postal_code: z.string().min(1, 'Required').max(20),
+      customer_phone: z.string().max(30, 'Use 30 characters or fewer').optional(),
       mpu_id: z.string().max(100).optional(),
       is_greenfield: z.boolean().optional(),
       product_ids: z.array(z.string().uuid()).min(1, 'Select at least one product'),
@@ -98,6 +100,7 @@ function defaultsFor(sale: Sale | undefined, selfRepId: string | null): FormValu
       city_choice: '',
       city_other: '',
       postal_code: '',
+      customer_phone: '',
       mpu_id: '',
       is_greenfield: false,
       product_ids: [],
@@ -118,6 +121,7 @@ function defaultsFor(sale: Sale | undefined, selfRepId: string | null): FormValu
     city_choice: listed ? (cityOptions(province).find((o) => o.value.toLowerCase() === sale.city.toLowerCase())?.value ?? OTHER_CITY) : OTHER_CITY,
     city_other: listed ? '' : sale.city,
     postal_code: sale.postal_code,
+    customer_phone: sale.customer_phone ?? '',
     mpu_id: sale.mpu_id ?? '',
     is_greenfield: sale.is_greenfield,
     product_ids: sale.sale_items.map((i) => i.product_id),
@@ -139,6 +143,8 @@ function changedFields(sale: Sale, v: FormValues): UpdateSaleBody {
   if (city !== sale.city) body.city = city;
   if (v.province_state !== sale.province_state) body.province_state = v.province_state;
   if (v.postal_code.trim() !== sale.postal_code) body.postal_code = v.postal_code.trim();
+  // An emptied phone is sent as '' so the server clears it.
+  if ((v.customer_phone ?? '').trim() !== (sale.customer_phone ?? '')) body.customer_phone = (v.customer_phone ?? '').trim();
   if (!!v.is_greenfield !== sale.is_greenfield) body.is_greenfield = !!v.is_greenfield;
   const before = [...sale.sale_items.map((i) => i.product_id)].sort().join(',');
   const after = [...v.product_ids].sort().join(',');
@@ -235,6 +241,7 @@ export function SaleForm({ sale }: { sale?: Sale } = {}) {
         city: finalCity(values),
         province_state: values.province_state,
         postal_code: values.postal_code,
+        customer_phone: values.customer_phone?.trim() || undefined,
         mpu_id: values.mpu_id || undefined,
         is_greenfield: values.is_greenfield || undefined,
         items: values.product_ids.map((product_id) => ({ product_id })),
@@ -334,9 +341,15 @@ export function SaleForm({ sale }: { sale?: Sale } = {}) {
           </FormField>
         </div>
 
-        <FormField label="Street" required error={errors.street?.message}>
-          <Input {...register('street')} placeholder="123 Main St" />
-        </FormField>
+        <div className={styles.grid}>
+          <FormField label="Street" required error={errors.street?.message}>
+            <Input {...register('street')} placeholder="123 Main St" />
+          </FormField>
+          {/* The CUSTOMER's phone, so autofill must not drop the rep's own number in (§13.3 PrivateInput). */}
+          <FormField label="Customer phone" error={errors.customer_phone?.message} help="Optional.">
+            <PrivateInput {...register('customer_phone')} type="tel" inputMode="tel" placeholder="(204) 555-0123" />
+          </FormField>
+        </div>
 
         <div className={styles.grid3}>
           <Controller

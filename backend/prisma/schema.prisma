@@ -943,6 +943,11 @@ model Sale {
   city                String
   province_state      String
   postal_code         String
+  /// Customer contact phone, optional (App Review Feedback 2026-11-28). Free text, kept as written.
+  customer_phone      String?
+  /// What an import could not use and left empty (2026-11-30): one standard-format message each. Empty =
+  /// nothing missing, or someone checked and dismissed it.
+  import_warnings     String[]   @default([])
   mpu_id              String?
   is_greenfield       Boolean
   status              SaleStatus

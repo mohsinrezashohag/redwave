@@ -139,6 +139,7 @@ const EDIT_LABELS: Record<string, string> = {
   city: 'City',
   province_state: 'Province/State',
   postal_code: 'Postal code',
+  customer_phone: 'Phone',
   activation_date: 'Activation date',
   is_greenfield: 'Greenfield',
   items: 'Products',
@@ -223,6 +224,7 @@ export class SalesService {
       city: splitCityRegion(dto.city, dto.province_state).city ?? dto.city,
       province_state: dto.province_state,
       postal_code: dto.postal_code,
+      customer_phone: dto.customer_phone?.trim() || null,
       mpu_id: dto.mpu_id ?? null,
       is_greenfield: isGreenfield,
       // No per-sale validation step any more (App Review Feedback, 2026-11-28): a clean sale counts as soon as
@@ -390,6 +392,22 @@ export class SalesService {
     return new Map(rows.map((r) => [r.id, r.sale_code]));
   }
 
+  /** Mark an imported sale's missing-data warnings as checked (clears them). Idempotent, audited. 2026-11-30 */
+  async dismissImportWarnings(id: string, user: AuthUser) {
+    const sale = await this.loadScoped(id, user);
+    if (sale.import_warnings.length === 0) return (await this.decorate([sale]))[0];
+    const updated = await this.prisma.sale.update({ where: { id }, data: { import_warnings: [] }, include: SALE_INCLUDE });
+    await this.audit.log({
+      actorId: user.id,
+      entityType: 'sales',
+      entityId: id,
+      action: 'dismiss_import_warnings',
+      before: { import_warnings: sale.import_warnings },
+      after: { import_warnings: [] },
+    });
+    return (await this.decorate([updated]))[0];
+  }
+
   /** Approve a sale flagged as a possible duplicate: it is validated in the same write. Idempotent. — 2026-11-16, 2026-11-28 */
   async approveDuplicate(id: string, user: AuthUser) {
     const sale = await this.loadScoped(id, user);
@@ -440,14 +458,18 @@ export class SalesService {
     tx: Prisma.TransactionClient,
     dto: CreateSaleDto,
     user: AuthUser,
-    opts: { importBatchId?: string } = {},
+    opts: { importBatchId?: string; importWarnings?: string[] } = {},
   ) {
     const resolved = await this.resolveSaleCreate(tx, dto, user);
     const existingCount = await tx.sale.count({
       where: { OR: [{ sale_code: resolved.base }, { sale_code: { startsWith: `${resolved.base}-` } }] },
     });
     return tx.sale.create({
-      data: resolved.data(withSuffix(resolved.base, existingCount), opts.importBatchId),
+      data: {
+        ...resolved.data(withSuffix(resolved.base, existingCount), opts.importBatchId),
+        // What the import left empty, carried onto the sale so it stays visible until checked. 2026-11-30
+        import_warnings: opts.importWarnings ?? [],
+      },
       include: SALE_INCLUDE,
     });
   }
@@ -485,6 +507,7 @@ export class SalesService {
       city: sale.city,
       province_state: sale.province_state,
       postal_code: sale.postal_code,
+      customer_phone: sale.customer_phone,
       activation_date: sale.activation_date,
       is_greenfield: sale.is_greenfield,
       product_ids: sale.sale_items.map((i) => i.product_id),
@@ -550,6 +573,7 @@ export class SalesService {
             : undefined,
         province_state: changes.province_state,
         postal_code: changes.postal_code,
+        customer_phone: changes.customer_phone,
         activation_date:
           changes.activation_date !== undefined
             ? changes.activation_date
@@ -1126,6 +1150,8 @@ export class SalesService {
     if (repIds !== null) and.push({ rep_id: { in: repIds } }); // scope in the query (#5/§5)
     if (query.rep_id) and.push({ rep_id: query.rep_id }); // intersected with scope
     if (query.status) and.push({ status: query.status });
+    // Sales an import created with data left empty, not yet checked. 2026-11-30
+    if (query.has_import_warnings === 'true') and.push({ NOT: { import_warnings: { isEmpty: true } } });
     if (query.client_id) and.push({ client_id: query.client_id });
     if (query.date_from) and.push({ sale_date: { gte: dateOnly(query.date_from) } });
     if (query.date_to) and.push({ sale_date: { lte: dateOnly(query.date_to) } });

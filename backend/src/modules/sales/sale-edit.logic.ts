@@ -39,6 +39,7 @@ export const EDITABLE_TEXT_FIELDS = [
   'city',
   'province_state',
   'postal_code',
+  'customer_phone',
   'activation_date',
 ] as const;
 
@@ -53,6 +54,7 @@ export interface SaleChanges {
   city?: string;
   province_state?: string;
   postal_code?: string;
+  customer_phone?: string | null;
   activation_date?: string | null;
   is_greenfield?: boolean;
   items?: string[];
@@ -66,6 +68,7 @@ export interface SaleSnapshotForDiff {
   city: string;
   province_state: string;
   postal_code: string;
+  customer_phone: string | null;
   activation_date: Date | null;
   is_greenfield: boolean;
   product_ids: string[];
@@ -79,6 +82,7 @@ export interface SaleEditInput {
   city?: string;
   province_state?: string;
   postal_code?: string;
+  customer_phone?: string;
   activation_date?: string;
   is_greenfield?: boolean;
   items?: { product_id: string }[];
@@ -110,7 +114,7 @@ export function diffSaleChanges(current: SaleSnapshotForDiff, input: SaleEditInp
   text('city');
   text('province_state');
   text('postal_code');
-  for (const key of ['customer_first_name', 'customer_last_name'] as const) {
+  for (const key of ['customer_first_name', 'customer_last_name', 'customer_phone'] as const) {
     if (input[key] === undefined) continue;
     const next = blankToNull(input[key]);
     if (next !== current[key]) out[key] = next;

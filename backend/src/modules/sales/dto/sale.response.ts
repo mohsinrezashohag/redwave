@@ -147,6 +147,9 @@ export class SaleResponse {
   @ApiProperty()
   postal_code!: string;
 
+  @ApiProperty({ type: String, nullable: true, description: 'Customer phone, when given.' })
+  customer_phone!: string | null;
+
   @ApiProperty({ type: String, nullable: true })
   mpu_id!: string | null;
 
@@ -208,6 +211,9 @@ export class SaleResponse {
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'When the duplicate was approved.' })
   duplicate_approved_at!: string | null;
+
+  @ApiProperty({ type: [String], description: 'What an import left empty on this sale, one message each (2026-11-30). Empty when none or checked.' })
+  import_warnings!: string[];
 
   // ── 5-day edit window (client meeting 2026-11-16) — the FE does no date math ─────────────────────
   @ApiPropertyOptional({ type: String, example: '2026-11-21', description: 'Last Winnipeg day this sale may be edited.' })

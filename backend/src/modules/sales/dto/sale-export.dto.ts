@@ -47,6 +47,11 @@ export class SaleExportFilters {
   @IsString()
   @MaxLength(100)
   search?: string;
+
+  @ApiPropertyOptional({ enum: ['true'], description: 'Only sales an import left data empty on, not yet checked (2026-11-30).' })
+  @IsOptional()
+  @IsIn(['true'])
+  has_import_warnings?: string;
 }
 
 export class ExportSalesDto {

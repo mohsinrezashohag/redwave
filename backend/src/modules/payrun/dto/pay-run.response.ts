@@ -170,6 +170,12 @@ export class PayRunSummaryResponse {
 export class PayRunResponse extends PayRunSummaryResponse {
   @ApiProperty({ type: () => [PayRunLineResponse] })
   lines!: PayRunLineResponse[];
+
+  @ApiProperty({
+    description:
+      'Draft only: sales in this window an import left data empty on, not yet checked (2026-11-30). 0 once paid.',
+  })
+  sales_with_import_warnings!: number;
 }
 
 /** The paginated commission-report history. */

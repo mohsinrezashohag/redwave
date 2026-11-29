@@ -1,7 +1,7 @@
 /**
  * LeaderboardChart — the leaderboard's two-series bar chart: approved and pending internet activations per
  * rep, stacked on one horizontal bar (recharts, token-themed). Series colours are the `--chart-N` tokens via
- * chartTheme (approved = chart-2, pending = chart-4, matching the table's swatches), and the series are
+ * chartTheme (accepted = chart-1 blue, pending = chart-4 yellow, matching the table's swatches), and the series are
  * LABELLED DIRECTLY on the top bar ("9 approved", "2 pending"), never with a legend box (§13.7). Every other
  * segment shows its bare count. COUNTS ONLY — no money (§5). ThemedBarChart is single-series, so the
  * two-series variant lives here.
@@ -11,7 +11,8 @@ import { AXIS_LINE, AXIS_TICK, LABEL_FILL, seriesColor } from '../charts/chartTh
 import { SeriesTooltip } from '../charts/SeriesTooltip';
 import type { ChartRow } from '../charts/ThemedBarChart';
 
-export const APPROVED_COLOR = seriesColor(1); // var(--chart-2)
+// Accepted = blue, pending = yellow, as the client asked (App Review Feedback 2026-11-28).
+export const APPROVED_COLOR = seriesColor(0); // var(--chart-1)
 export const PENDING_COLOR = seriesColor(3); // var(--chart-4)
 
 export interface LeaderboardChartRow extends ChartRow {
@@ -61,8 +62,8 @@ export function LeaderboardChart({ data }: { data: ReadonlyArray<LeaderboardChar
         <XAxis type="number" allowDecimals={false} tick={AXIS_TICK} axisLine={AXIS_LINE} tickLine={false} />
         <YAxis type="category" dataKey="rep" tick={AXIS_TICK} axisLine={AXIS_LINE} tickLine={false} width={140} />
         <Tooltip cursor={{ fill: 'var(--surface-2)', opacity: 0.5 }} content={<SeriesTooltip />} />
-        <Bar dataKey="approved" name="Approved" stackId="count" fill={APPROVED_COLOR} maxBarSize={28}>
-          <LabelList dataKey="approved" content={segmentLabel('approved')} />
+        <Bar dataKey="approved" name="Accepted" stackId="count" fill={APPROVED_COLOR} maxBarSize={28}>
+          <LabelList dataKey="approved" content={segmentLabel('accepted')} />
         </Bar>
         <Bar dataKey="pending" name="Pending" stackId="count" fill={PENDING_COLOR} radius={[0, 4, 4, 0]} maxBarSize={28}>
           <LabelList dataKey="pending" content={segmentLabel('pending')} />

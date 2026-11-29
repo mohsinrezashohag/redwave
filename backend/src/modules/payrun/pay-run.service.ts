@@ -887,7 +887,31 @@ export class PayRunService {
       throw new NotFoundException('Pay run not found');
     }
     const [summary] = await this.toSummaries([run]);
-    return { ...summary, lines: await this.getLines(runId, user) };
+    return {
+      ...summary,
+      lines: await this.getLines(runId, user),
+      sales_with_import_warnings: run.status === 'draft' ? await this.salesWithImportWarnings(windowOfRun(run), user) : 0,
+    };
+  }
+
+  /**
+   * How many sales a DRAFT report would pay that an import left data empty on and nobody has checked yet
+   * (2026-11-30). A dropped add-on means the rep would be paid short (CLAUDE §1), so the report warns before
+   * Mark as paid. Same window, scope and status as the report itself.
+   */
+  private async salesWithImportWarnings(window: RunWindow, user: AuthUser): Promise<number> {
+    const repIds = await this.scopeRepIds(user);
+    if (window.repId && repIds && !repIds.includes(window.repId)) return 0;
+    const repWhere = window.repId ? { rep_id: window.repId } : repIds ? { rep_id: { in: repIds } } : {};
+    return this.prisma.sale.count({
+      where: {
+        status: 'validated',
+        sale_date: { gte: window.from, lte: window.to },
+        ...(window.clientId ? { client_id: window.clientId } : {}),
+        ...repWhere,
+        NOT: { import_warnings: { isEmpty: true } },
+      },
+    });
   }
 
   /**

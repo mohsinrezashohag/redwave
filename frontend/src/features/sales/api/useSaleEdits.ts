@@ -36,6 +36,16 @@ export function useRequestSaleEdit() {
   });
 }
 
+/** Mark an imported sale's missing data as checked (clears its import warnings). sales:edit. 2026-11-30 */
+export function useDismissImportWarnings() {
+  const invalidate = useInvalidateSales();
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap<Sale>(api.POST('/v1/sales/{id}/dismiss-import-warnings', { params: { path: { id } } })),
+    onSuccess: invalidate,
+  });
+}
+
 export function useApproveDuplicate() {
   const invalidate = useInvalidateSales();
   return useMutation({

@@ -18,6 +18,7 @@ export const REP_DOC_TYPES = [
   'contract',
   'recruitment', // recruitment / onboarding paperwork (2026-11-16)
   'background_check', // a background check result, PDF or image, with issue + expiry (Naimur, 2026-11-28)
+  'vendor_licence', // consumer protection / direct-seller vendor licence, with issue + expiry (App Review Feedback, 2026-11-28)
   'other',
 ] as const;
 export type RepDocType = (typeof REP_DOC_TYPES)[number];
@@ -36,7 +37,7 @@ export const EXPIRING_DOC_TYPES: ReadonlySet<string> = new Set([
  * (2026-11-28). Only the IDs are READ automatically and compared on Data accuracy; a background check's
  * dates are typed by HR.
  */
-export const DATED_DOC_TYPES: ReadonlySet<string> = new Set([...EXPIRING_DOC_TYPES, 'background_check']);
+export const DATED_DOC_TYPES: ReadonlySet<string> = new Set([...EXPIRING_DOC_TYPES, 'background_check', 'vendor_licence']);
 
 const IMAGE_ONLY = /^image\/(png|jpe?g)$/;
 
@@ -58,7 +59,7 @@ export function repDocumentProblem(
     return 'A headshot must be a JPG or PNG photo';
   }
   if ((expiresOn || issuedOn) && !DATED_DOC_TYPES.has(docType)) {
-    return 'Only permits, PR cards, driver’s licences, passports and background checks carry issue and expiry dates';
+    return 'Only permits, PR cards, driver’s licences, passports, background checks and vendor licences carry issue and expiry dates';
   }
   if (issuedOn && expiresOn && issuedOn >= expiresOn) {
     return 'The expiry date must be after the issue date';

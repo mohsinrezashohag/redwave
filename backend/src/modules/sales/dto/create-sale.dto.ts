@@ -111,6 +111,12 @@ export class CreateSaleDto {
   @MaxLength(20)
   postal_code!: string;
 
+  @ApiPropertyOptional({ example: '(780) 581-7603', description: 'Customer phone, optional. Kept as written (max 30).' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  customer_phone?: string;
+
   @ApiPropertyOptional({
     description: 'Client house ID, where supplied (some clients do not provide one).',
   })

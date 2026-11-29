@@ -10,7 +10,6 @@ import { Card, PageHeader } from '../../../components/ui';
 import { useCan } from '../../../auth/useCan';
 import { AccessDenied } from '../../dashboards/components/AccessDenied';
 import { FlatRatesSection } from '../components/FlatRatesSection';
-import { IncentivesSection } from '../components/IncentivesSection';
 import { ScopeSelector } from '../components/ScopeSelector';
 import { SCOPE_ALL, type ScopeValue } from '../clientScope';
 import styles from '../components/commission.module.css';
@@ -27,13 +26,13 @@ export default function CommissionConfigPage() {
     <div className={styles.page}>
       <PageHeader
         title="Commission Configuration"
-        subtitle="What reps are paid per item, and incentives. Every change is dated and applies from its start date onward."
+        subtitle="What reps are paid per item. Every change is dated and applies from its start date onward."
       />
       <Card title="Rate scope">
         <ScopeSelector value={scope} onChange={setScope} />
       </Card>
       <FlatRatesSection scope={scope} />
-      <IncentivesSection />
+      {/* Incentives are hidden by client decision (2026-11-28) and none are paid; the section and its data are kept. */}
     </div>
   );
 }

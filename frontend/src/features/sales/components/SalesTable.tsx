@@ -7,7 +7,7 @@
 import { Check, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Button, ConfirmDialog, PersonName, StatusPill, useToast } from '../../../components/ui';
+import { Badge, Button, ConfirmDialog, PersonName, StatusPill, useToast } from '../../../components/ui';
 import { DataTable, type DataColumn } from '../../../components/data/DataTable';
 import { useCan } from '../../../auth/useCan';
 import { useApiErrorToast } from '../../../lib/api/apiError';
@@ -105,6 +105,8 @@ export function SalesTable({ filters }: { filters: SalesFilters }) {
             {s.sale_code}
           </Link>
           <DuplicateBadge sale={s} />
+          {/* An import left something empty on this sale (2026-11-30); the sale page lists what. */}
+          {s.import_warnings.length > 0 && <Badge tone="warning">Missing data</Badge>}
         </div>
       ),
     },

@@ -23,13 +23,13 @@ const row = (over: Partial<LeaderboardRow>): LeaderboardRow => ({
 });
 
 describe('LeaderboardTable', () => {
-  it('shows Approved and Pending columns with their counts, and no money', () => {
+  it('shows Accepted (blue) and Pending (yellow) columns with their counts, and no money', () => {
     const { container, getByText } = render(
       <LeaderboardTable rows={[row({}), row({ rank: 2, rep_id: 'r2', rep_name: 'Sam Lee', approved_count: 0, pending_count: 4, activation_count: 0 })]} />,
     );
-    expect(getByText('Approved')).toBeTruthy();
+    expect(getByText('Accepted')).toBeTruthy();
     expect(getByText('Pending')).toBeTruthy();
-    expect(container.querySelector('[aria-label="9 approved"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="9 accepted"]')).not.toBeNull();
     expect(container.querySelector('[aria-label="2 pending"]')).not.toBeNull();
     expect(container.querySelector('[aria-label="4 pending"]')).not.toBeNull(); // a pending-only rep is listed
     expect(container.textContent).not.toMatch(/\$/);

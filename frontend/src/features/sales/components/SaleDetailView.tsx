@@ -26,7 +26,8 @@ import { useDeleteSale, useSetGreenfield, useValidateSale } from '../api/useSale
 import { GreenfieldBadge } from './GreenfieldBadge';
 import { DuplicateBadge } from './DuplicateBadge';
 import { duplicateReasonText, isHeldDuplicate, useCanEditSale } from '../saleGates';
-import { useApproveDuplicate } from '../api/useSaleEdits';
+import { useApproveDuplicate, useDismissImportWarnings } from '../api/useSaleEdits';
+import { splitIssue } from '../../../lib/format/issueText';
 import { HistoryTab } from '../../audit/components/HistoryTab';
 import styles from './SaleDetailView.module.css';
 import { splitCityRegion } from '../../../lib/geo/regions';
@@ -47,6 +48,8 @@ export function SaleDetailView({ id }: { id: string }) {
   const greenfield = useSetGreenfield();
   const remove = useDeleteSale();
   const approveDup = useApproveDuplicate();
+  const dismissWarnings = useDismissImportWarnings();
+  const canEditSales = useCan('sales:edit');
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const sale = query.data;
@@ -60,6 +63,13 @@ export function SaleDetailView({ id }: { id: string }) {
       onError,
     });
   const clientName = sale && clients.data?.find((c) => c.id === sale.client_id)?.name;
+
+  const onDismissWarnings = () =>
+    sale &&
+    dismissWarnings.mutate(sale.id, {
+      onSuccess: () => toast({ title: 'Marked as checked', description: sale.sale_code, tone: 'success' }),
+      onError,
+    });
 
   const onValidate = () =>
     sale &&
@@ -130,6 +140,40 @@ export function SaleDetailView({ id }: { id: string }) {
             </Banner>
           )}
 
+          {/* What the import left empty (2026-11-30): add it on the sale, or mark it as checked. */}
+          {sale.import_warnings.length > 0 && (
+            <Banner tone="warning" title="Missing from the import">
+              <ul className={styles.warningList}>
+                {sale.import_warnings.map((w, i) => {
+                  const { column, message } = splitIssue(w);
+                  return (
+                    <li key={i}>
+                      {column ? (
+                        <>
+                          <strong>{column}:</strong> {message}
+                        </>
+                      ) : (
+                        w
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className={styles.warningActions}>
+                {canEdit && (
+                  <Button variant="secondary" size="sm" leftIcon={<Pencil size={14} />} onClick={() => navigate(`/sales/${sale.id}/edit`)}>
+                    {asRequest ? 'Request edit' : 'Edit sale'}
+                  </Button>
+                )}
+                {canEditSales && (
+                  <Button variant="tertiary" size="sm" leftIcon={<Check size={14} />} loading={dismissWarnings.isPending} onClick={onDismissWarnings}>
+                    Mark as checked
+                  </Button>
+                )}
+              </div>
+            </Banner>
+          )}
+
           {sale.has_pending_edit_request && (
             <Banner tone="info" title="Edit requested">
               The rep asked to change this sale. The request is waiting for a manager or admin.
@@ -159,6 +203,8 @@ export function SaleDetailView({ id }: { id: string }) {
                   {/* An old "Edmonton, AB" city must not print the province twice. 2026-11-18 */}
                   {splitCityRegion(sale.city, sale.province_state).city ?? sale.city}, {sale.province_state} {sale.postal_code}
                 </dd>
+                <dt>Phone</dt>
+                <dd>{sale.customer_phone ? <a href={`tel:${sale.customer_phone}`}>{sale.customer_phone}</a> : '—'}</dd>
               </dl>
             </Card>
 

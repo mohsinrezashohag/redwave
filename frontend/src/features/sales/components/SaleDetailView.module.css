@@ -76,3 +76,19 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* "Missing from the import" (2026-11-30). */
+.warningList {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.warningActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}

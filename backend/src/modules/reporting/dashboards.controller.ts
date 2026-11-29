@@ -5,13 +5,14 @@
  * require the off-grid reports:business (Super Admin only). The leaderboard is counts-only.
  */
 import { Controller, Get, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { ApiErrorResponses } from '../../common/errors/api-error-responses.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthUser } from '../../common/rbac/auth-user.type';
 import { DashboardsService } from './dashboards.service';
 import { LeaderboardService } from './leaderboard.service';
+import { isLeaderboardRange } from './leaderboard-window.logic';
 import { DashboardQuery } from './dto/dashboard-query.dto';
 import { BusinessTrendsQuery } from './dto/business-trends.dto';
 import {
@@ -84,10 +85,13 @@ export class LeaderboardController {
   @RequirePermission('reports', 'view')
   @ApiOperation({
     summary: 'Company-wide leaderboard (counts only)',
-    description: 'Requires reports:view. Ranked by internet activation count for the period — no earnings.',
+    description:
+      'Requires reports:view. Ranked by approved internet activations, pending beside it — no earnings. ' +
+      'range=week (default, the Mon–Sun week) or range=period (the current pay period).',
   })
+  @ApiQuery({ name: 'range', required: false, enum: ['week', 'period'] })
   @ApiOkResponse({ type: LeaderboardResponse })
-  list() {
-    return this.leaderboard.list();
+  list(@Query('range') range?: string) {
+    return this.leaderboard.list(isLeaderboardRange(range) ? range : 'week');
   }
 }

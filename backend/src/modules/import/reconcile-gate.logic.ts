@@ -40,3 +40,32 @@ export function evaluateGate(
   }
   return { ok: true };
 }
+
+/**
+ * The PARTIAL commit plan (2026-11-30, "an import must not fail on data it can do without"). Instead of
+ * refusing the whole batch while any row is unresolved, Commit applies what is usable and skips the rest:
+ *  - `matched` rows are applied (rows imported with warnings are `matched` too);
+ *  - a live-sales possible duplicate is applied as a HELD sale (SalesService flags it, so it is not counted
+ *    or paid until approved; commit already needs import:approve, the same gate as accepting it by hand);
+ *  - `unmatched` / `error` rows, and duplicates of every other kind, are SKIPPED: marked ignored with their
+ *    issue kept, so the error report lists them for fixing and re-importing. Nothing is ever guessed.
+ * Already `ignored` rows stay as they are. A batch with nothing to apply is refused, with the reason.
+ */
+export interface CommitPlan {
+  apply: string[];
+  held: string[];
+  skip: string[];
+}
+
+export function planCommit(
+  rows: { id: string; match_status: MatchStatus }[],
+  opts: { liveSales: boolean },
+): CommitPlan {
+  const plan: CommitPlan = { apply: [], held: [], skip: [] };
+  for (const row of rows) {
+    if (row.match_status === 'matched') plan.apply.push(row.id);
+    else if (row.match_status === 'duplicate' && opts.liveSales) plan.held.push(row.id);
+    else if (UNRESOLVED.includes(row.match_status)) plan.skip.push(row.id);
+  }
+  return plan;
+}

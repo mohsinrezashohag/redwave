@@ -28,7 +28,7 @@ export function LeaderboardTable({ rows, highlightRepId, maxRows }: LeaderboardT
           <TH align="right">
             <span className={styles.head}>
               <span className={`${styles.swatch} ${styles.swatchApproved}`} aria-hidden />
-              Approved
+              Accepted
             </span>
           </TH>
           <TH align="right">
@@ -47,7 +47,7 @@ export function LeaderboardTable({ rows, highlightRepId, maxRows }: LeaderboardT
               <PersonName name={row.rep_name ?? '—'} photoUrl={row.photo_url} detail={row.rep_code} />
             </TD>
             <TD numeric>
-              <span className={`${styles.count} ${styles.approved}`} aria-label={`${row.approved_count} approved`}>
+              <span className={`${styles.count} ${styles.approved}`} aria-label={`${row.approved_count} accepted`}>
                 {row.approved_count}
               </span>
             </TD>

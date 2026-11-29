@@ -193,6 +193,22 @@ export default function PayRunDetailPage() {
         </Banner>
       )}
 
+      {/* Sales an import left something empty on (2026-11-30): a dropped add-on would pay the rep short, so say
+          so before Mark as paid. The count is the server's, for this report's window and scope. */}
+      {isDraft && run.sales_with_import_warnings > 0 && (
+        <Banner
+          tone="warning"
+          title={`${run.sales_with_import_warnings} sale${run.sales_with_import_warnings === 1 ? '' : 's'} in this report ${run.sales_with_import_warnings === 1 ? 'has' : 'have'} missing import data`}
+        >
+          An import left something empty on {run.sales_with_import_warnings === 1 ? 'it' : 'them'}, for example a product the client
+          had not set up, so the rep may be paid short. Check {run.sales_with_import_warnings === 1 ? 'it' : 'them'} before marking
+          this report as paid.{' '}
+          <Button variant="tertiary" size="sm" onClick={() => navigate('/sales?has_import_warnings=true')}>
+            Review them
+          </Button>
+        </Banner>
+      )}
+
       <div className={styles.summary}>
         <StatCard label="Reps" value={String(lines.length)} />
         <StatCard label="Total commission" value={money(sumMoney(lines.map((l) => l.commission)))} />

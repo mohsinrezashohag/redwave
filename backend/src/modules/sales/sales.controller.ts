@@ -182,6 +182,18 @@ export class SalesController {
     return this.sales.validate(id, dto, user);
   }
 
+  @Post(':id/dismiss-import-warnings')
+  @HttpCode(200)
+  @RequirePermission('sales', 'edit')
+  @ApiOperation({
+    summary: 'Mark an imported sale\'s missing data as checked (2026-11-30)',
+    description: 'Requires sales:edit. Clears the warnings an import left on the sale. Scoped + audited; a repeat is a no-op.',
+  })
+  @ApiOkResponse({ type: SaleResponse })
+  dismissImportWarnings(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.sales.dismissImportWarnings(id, user);
+  }
+
   @Post(':id/approve-duplicate')
   @HttpCode(200)
   @RequirePermission('sales', 'approve')

@@ -13,6 +13,9 @@ export type ReconcileAction = components['schemas']['RowResolution']['action'];
 
 export type ImportRow = components['schemas']['ImportRowResponse'];
 export type ImportBatch = components['schemas']['ImportBatchResponse'];
+/** A batch plus its 'what is missing in this file' summary (GET /v1/imports/{id}, 2026-11-30). */
+export type ImportBatchDetail = components['schemas']['ImportBatchDetailResponse'];
+export type ImportFileSummary = components['schemas']['ImportFileSummaryResponse'];
 export type StagedImport = components['schemas']['StagedImportResponse'];
 export type ImportFieldMapping = components['schemas']['ImportFieldMappingResponse'];
 

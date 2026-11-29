@@ -4,7 +4,9 @@
  * colour (client meeting 2026-11-16), series labelled directly (§13.7). No dollar amounts anywhere.
  * Visible to anyone with reports:view. — SRS §14
  */
-import { PageHeader, Card } from '../../../components/ui';
+import { useState } from 'react';
+import { PageHeader, Card, SegmentedControl } from '../../../components/ui';
+import { displayDate } from '../../../lib/format/date';
 import { DataState } from '../../../components/data/DataState';
 import { useAuth } from '../../../auth/useAuth';
 import { useLeaderboard } from '../api/useDashboards';
@@ -17,7 +19,10 @@ import styles from '../dashboards.module.css';
 
 export default function LeaderboardPage() {
   const { repId } = useAuth();
-  const q = useLeaderboard();
+  // The Mon–Sun week by default (the client's ask); the pay period is one click away. 2026-11-28
+  const [range, setRange] = useState<'week' | 'period'>('week');
+  const q = useLeaderboard(true, range);
+  const win = q.data?.window;
   const rows = q.data?.rankings ?? [];
   if (isForbidden(q.error)) {
     return <AccessDenied message="The leaderboard needs the reports view permission." />;
@@ -33,9 +38,21 @@ export default function LeaderboardPage() {
       <PageHeader
         title="Leaderboard"
         subtitle={
-          q.data?.period
-            ? `Pay period ${q.data.period.period_number} · approved and pending internet activations`
-            : 'Approved and pending internet activations'
+          win
+            ? `${range === 'week' ? 'This week' : `Pay period ${q.data?.period?.period_number ?? ''}`} (${displayDate(win.from)} to ${displayDate(win.to)}) · accepted and pending internet activations`
+            : 'Accepted and pending internet activations'
+        }
+        actions={
+          <SegmentedControl
+            ariaLabel="Leaderboard range"
+            size="sm"
+            value={range}
+            onChange={setRange}
+            options={[
+              { value: 'week', label: 'This week' },
+              { value: 'period', label: 'Pay period' },
+            ]}
+          />
         }
       />
       <DataState
@@ -43,7 +60,7 @@ export default function LeaderboardPage() {
         isError={q.isError}
         isEmpty={rows.length === 0}
         onRetry={() => q.refetch()}
-        emptyNode={<Card title="Leaderboard"><p className="mono">No ranked activity yet this period.</p></Card>}
+        emptyNode={<Card title="Leaderboard"><p className="mono">{range === 'week' ? 'No sales yet this week.' : 'No sales yet this pay period.'}</p></Card>}
       >
         <div className={styles.cols}>
           <Card title="Top reps by activations">

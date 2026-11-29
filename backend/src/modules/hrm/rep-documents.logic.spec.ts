@@ -49,6 +49,11 @@ describe('background check documents (Naimur, 2026-11-28)', () => {
   it('is dated but is not an ID (never read automatically or compared on Data accuracy)', () => {
     expect(DATED_DOC_TYPES.has('background_check')).toBe(true);
     expect(EXPIRING_DOC_TYPES.has('background_check')).toBe(false);
-    expect(repDocumentProblem('contract', 'application/pdf', '2027-01-01')).toMatch(/background checks/);
+    expect(repDocumentProblem('contract', 'application/pdf', '2027-01-01')).toMatch(/background checks and vendor licences/);
+  });
+  it('a vendor licence is dated too (status comes from its expiry)', () => {
+    expect(repDocumentProblem('vendor_licence', 'application/pdf', '2027-11-28', '2026-11-28')).toBeNull();
+    expect(DATED_DOC_TYPES.has('vendor_licence')).toBe(true);
+    expect(EXPIRING_DOC_TYPES.has('vendor_licence')).toBe(false);
   });
 });

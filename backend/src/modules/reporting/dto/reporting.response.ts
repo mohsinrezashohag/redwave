@@ -206,9 +206,23 @@ export class LeaderboardRowResponse {
   activation_count!: number;
 }
 
+export class LeaderboardWindowResponse {
+  @ApiProperty({ enum: ['week', 'period'] })
+  range!: 'week' | 'period';
+
+  @ApiProperty({ example: '2026-11-23' })
+  from!: string;
+
+  @ApiProperty({ example: '2026-11-29' })
+  to!: string;
+}
+
 export class LeaderboardResponse {
   @ApiProperty({ type: () => DashPeriodResponse, nullable: true })
   period!: DashPeriodResponse | null;
+
+  @ApiProperty({ type: () => LeaderboardWindowResponse, nullable: true, description: 'The dates counted (2026-11-28).' })
+  window!: LeaderboardWindowResponse | null;
 
   @ApiProperty({ type: () => [LeaderboardRowResponse] })
   rankings!: LeaderboardRowResponse[];

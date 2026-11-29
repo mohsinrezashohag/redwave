@@ -14,6 +14,7 @@ export const REP_DOC_TYPES = [
   { value: 'contract', label: 'Contract' },
   { value: 'recruitment', label: 'Recruitment documents' },
   { value: 'background_check', label: 'Background check' },
+  { value: 'vendor_licence', label: 'Consumer protection / vendor licence' },
   { value: 'other', label: 'Other' },
 ] as const;
 
@@ -22,7 +23,7 @@ export const EXPIRING_DOC_TYPES: ReadonlySet<string> = new Set(['work_permit', '
 
 /** Documents with HR-entered issue + expiry dates: the IDs plus a background check (2026-11-28). Only the IDs
  *  are read automatically and carry holder details. Mirrors the backend `DATED_DOC_TYPES`. */
-export const DATED_DOC_TYPES: ReadonlySet<string> = new Set([...EXPIRING_DOC_TYPES, 'background_check']);
+export const DATED_DOC_TYPES: ReadonlySet<string> = new Set([...EXPIRING_DOC_TYPES, 'background_check', 'vendor_licence']);
 
 /** Short label for a stored type; an older free-text type shows as written. */
 export function docTypeLabel(docType: string): string {

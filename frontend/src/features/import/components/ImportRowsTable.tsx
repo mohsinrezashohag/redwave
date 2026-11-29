@@ -10,6 +10,7 @@ import { RowStatusBadge } from './RowStatusBadge';
 import styles from './import.module.css';
 import type { ImportBatch, ImportRow, KindDef } from '../import.types';
 import { IssueText } from './IssueText';
+import { rowBucket, type RowBucket } from '../import.logic';
 
 interface Props {
   batch: ImportBatch;
@@ -20,11 +21,15 @@ interface Props {
   onIgnore: (row: ImportRow) => void;
   /** Live sales (2026-11-16): an approver accepts a possible duplicate; it commits held for approval. */
   onAcceptDuplicate?: (row: ImportRow) => void;
+  /** Show only one pile (2026-11-30): rows with something left empty, held duplicates, or skipped rows. */
+  filter?: RowBucket | 'all';
 }
 
-export function ImportRowsTable({ batch, kind, canEdit, onMatch, onEdit, onIgnore, onAcceptDuplicate }: Props) {
+export function ImportRowsTable({ batch, kind, canEdit, onMatch, onEdit, onIgnore, onAcceptDuplicate, filter = 'all' }: Props) {
   const staged = batch.status === 'staged';
-  const rows = batch.import_rows ?? [];
+  const liveSales = kind?.kind === 'bulk_sales';
+  const allRows = batch.import_rows ?? [];
+  const rows = filter === 'all' ? allRows : allRows.filter((r) => rowBucket(r, liveSales) === filter);
 
   const menu = (row: ImportRow): MenuEntry[] => {
     const items: MenuEntry[] = [];
@@ -38,7 +43,7 @@ export function ImportRowsTable({ batch, kind, canEdit, onMatch, onEdit, onIgnor
   };
 
   if (rows.length === 0) {
-    return <TableEmpty message="This file had no data rows to import." />;
+    return <TableEmpty message={allRows.length === 0 ? 'This file had no data rows to import.' : 'No rows in this group.'} />;
   }
 
   return (

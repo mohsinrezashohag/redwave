@@ -38,3 +38,22 @@ export function outstandingCount(batch: ImportBatch): number {
 export function isUnresolved(status: MatchStatus): boolean {
   return UNRESOLVED.includes(status);
 }
+
+/**
+ * Which pile a row lands in on commit (2026-11-30), mirroring the server's `planCommit` + `summariseFile`:
+ * `ready` imports as is, `warnings` imports with something left empty, `held` comes in as a possible
+ * duplicate waiting for review, `skipped` misses something required. Display only; the server decides.
+ */
+export type RowBucket = 'ready' | 'warnings' | 'held' | 'skipped';
+
+const NOTE_PREFIXES = ['Rep matched by name', 'Will create', 'Accepted as a possible duplicate', 'Sale: imported as a possible duplicate'];
+
+export function rowBucket(row: { match_status: string; issue?: string | null }, liveSales: boolean): RowBucket {
+  const lines = (row.issue ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+  if (row.match_status === 'matched') {
+    if (lines.some((l) => l.startsWith('Sale: imported as a possible duplicate'))) return 'held';
+    return lines.some((l) => !NOTE_PREFIXES.some((p) => l.startsWith(p))) ? 'warnings' : 'ready';
+  }
+  if (row.match_status === 'duplicate' && liveSales) return 'held';
+  return 'skipped';
+}

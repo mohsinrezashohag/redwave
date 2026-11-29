@@ -30,6 +30,7 @@ describe('diffSaleChanges', () => {
     city: 'Winnipeg',
     province_state: 'MB',
     postal_code: 'R0R0R0',
+    customer_phone: null,
     activation_date: new Date('2026-11-12T00:00:00.000Z'),
     is_greenfield: false,
     product_ids: ['p1', 'p2'],
@@ -51,5 +52,17 @@ describe('diffSaleChanges', () => {
     expect(
       diffSaleChanges(current, { customer_last_name: '', activation_date: '', items: [{ product_id: 'p1' }] }),
     ).toEqual({ customer_last_name: null, activation_date: null, items: ['p1'] });
+  });
+});
+
+describe('customer phone in an edit (2026-11-28)', () => {
+  const current = {
+    customer_name: 'Jane Doe', customer_first_name: null, customer_last_name: null, street: '1 St', city: 'Town',
+    province_state: 'MB', postal_code: 'R0R0R0', customer_phone: null, activation_date: null, is_greenfield: false, product_ids: ['p1'],
+  };
+  it('adds, keeps and clears a phone like the other optional fields', () => {
+    expect(diffSaleChanges(current, { customer_phone: '(780) 581-7603' })).toEqual({ customer_phone: '(780) 581-7603' });
+    expect(diffSaleChanges({ ...current, customer_phone: '555' }, { customer_phone: '555' })).toEqual({});
+    expect(diffSaleChanges({ ...current, customer_phone: '555' }, { customer_phone: '' })).toEqual({ customer_phone: null });
   });
 });

@@ -97,3 +97,16 @@ describe('CommissionConfigProvider — scope grouping', () => {
     expect(config.flatRatesByProduct?.['premium-tv'].toFixed(2)).toBe('60.00');
   });
 });
+
+describe('incentives are hidden (App Review Feedback, 2026-11-28)', () => {
+  it('pays no incentive, even when an active one exists, and does not read them', async () => {
+    const prisma = seededPrisma();
+    prisma.incentive.findMany.mockResolvedValue([
+      { id: 'i1', scope_client_id: null, scope_product_type: 'internet', target_type: 'per_activation', target_count: null,
+        window_start: GENESIS, window_end: null, amount: dec('25.00'), status: 'active' },
+    ]);
+    const config = await new CommissionConfigProvider(prisma as never).getEngineConfig('2026-11-24');
+    expect(config.incentives).toEqual([]);
+    expect(prisma.incentive.findMany).not.toHaveBeenCalled();
+  });
+});
