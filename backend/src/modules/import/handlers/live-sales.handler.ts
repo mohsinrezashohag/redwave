@@ -107,6 +107,8 @@ export async function applyLiveSale(
     user,
     {
       importBatchId: batchId, // provenance (IMP-008)
+      // The row may sit on the Unassigned rep / client or carry no internet (2026-11-30): its warnings say so.
+      allowIncomplete: true,
       // What the import left empty goes onto the sale, so it stays visible until checked. 2026-11-30
       importWarnings: Array.isArray(mapped[IMPORT_WARNINGS_KEY]) ? (mapped[IMPORT_WARNINGS_KEY] as unknown[]).map(String) : [],
     },

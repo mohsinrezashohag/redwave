@@ -59,6 +59,8 @@ describe('LeaderboardService.list (RPT-007 — counts only)', () => {
     const where = prisma.saleItem.findMany.mock.calls[0][0].where;
     expect(where).toEqual(expect.objectContaining({ product_type: 'internet', counts_toward_tally: true }));
     expect(where.sale.status.in.sort()).toEqual(['entered', 'in_pay_run', 'paid', 'validated']);
+    // The system Unassigned rep (imported sales with no rep) is never ranked. — 2026-11-30
+    expect(where.sale.rep).toEqual({ NOT: { rep_code: 'UNASSIGNED' } });
   });
 });
 

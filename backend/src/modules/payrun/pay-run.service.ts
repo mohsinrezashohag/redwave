@@ -16,6 +16,7 @@
  * is STILL validated, so two overlapping reports can never pay the same sale (#8).
  * Money math uses decimal.js; conversion to Prisma Decimal (`.toFixed(2)`) happens only on write.
  */
+import { NOT_UNASSIGNED_REP, UNASSIGNED_REP_CODE } from '../../common/placeholders/placeholders';
 import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { AvatarService } from '../../common/avatar/avatar.service';
 import { Prisma } from '@prisma/client';
@@ -891,6 +892,7 @@ export class PayRunService {
       ...summary,
       lines: await this.getLines(runId, user),
       sales_with_import_warnings: run.status === 'draft' ? await this.salesWithImportWarnings(windowOfRun(run), user) : 0,
+      sales_without_rep: run.status === 'draft' ? await this.salesWithoutRep(windowOfRun(run), user) : 0,
     };
   }
 
@@ -910,6 +912,27 @@ export class PayRunService {
         ...(window.clientId ? { client_id: window.clientId } : {}),
         ...repWhere,
         NOT: { import_warnings: { isEmpty: true } },
+        rep: NOT_UNASSIGNED_REP, // counted separately, as sales_without_rep
+      },
+    });
+  }
+
+  /**
+   * How many validated sales in a DRAFT report's window sit on the system Unassigned rep (2026-11-30): the
+   * import put them there because the file's rep was missing or unknown. Nobody is paid for them, so the
+   * report leaves them out and says how many, until someone assigns the right rep. Scope-free on purpose:
+   * the Unassigned rep is in nobody's roster, and the count carries no money.
+   */
+  private async salesWithoutRep(window: RunWindow, user: AuthUser): Promise<number> {
+    if (window.repId) return 0;
+    const repIds = await this.scopeRepIds(user);
+    if (repIds) return 0; // a manager's report covers their roster only
+    return this.prisma.sale.count({
+      where: {
+        status: 'validated',
+        sale_date: { gte: window.from, lte: window.to },
+        ...(window.clientId ? { client_id: window.clientId } : {}),
+        rep: { rep_code: UNASSIGNED_REP_CODE },
       },
     });
   }
@@ -1226,6 +1249,8 @@ export class PayRunService {
         sale_date: { gte: window.from, lte: window.to },
         ...(window.clientId ? { client_id: window.clientId } : {}),
         ...repWhere,
+        // The system Unassigned rep is never paid (2026-11-30): its sales wait until a real rep is assigned.
+        rep: NOT_UNASSIGNED_REP,
       },
       select: { rep_id: true },
       distinct: ['rep_id'],

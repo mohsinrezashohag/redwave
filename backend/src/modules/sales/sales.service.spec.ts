@@ -687,3 +687,79 @@ describe('sales search (2026-11-30)', () => {
     expect(where).toContain('"rep":{"OR":[{"full_name":{"contains":"Northern Lights"');
   });
 });
+
+describe('completeMissing: finish what an import left on a stand-in (2026-11-30)', () => {
+  const REP_WARN = 'Rep: "REDWAVE63" was not found among active reps, so the sale was assigned to Unassigned. Assign the right rep on the sale. Unassigned sales are not paid until then.';
+  const PHONE_WARN = 'Phone: "abc" could not be read, so it was left blank. Fill in the phone on the sale if needed.';
+
+  it('assigns the rep from Unassigned, drops only the rep warning, and audits it', async () => {
+    const { service, prisma, tx, audit } = make(ALL);
+    prisma.client.findUnique.mockResolvedValue(null); // no Unassigned client seeded in this test
+    prisma.sale.findFirst.mockResolvedValue(baseSale({ rep: { rep_code: 'UNASSIGNED' }, import_warnings: [REP_WARN, PHONE_WARN] }));
+    tx.rep.findUnique.mockResolvedValue({ status: 'active', rep_code: 'RW001' });
+    tx.sale.update.mockResolvedValue(baseSale({ rep_id: 'rep-2', import_warnings: [PHONE_WARN] }));
+    await service.completeMissing('s1', { rep_id: 'rep-2' }, authUser(null));
+    expect(tx.sale.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { rep_id: 'rep-2', import_warnings: [PHONE_WARN] } }),
+    );
+    expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'complete_missing' }));
+  });
+
+  it('refuses to change a rep that is not missing (no way round the edit rules)', async () => {
+    const { service, prisma } = make(ALL);
+    prisma.client.findUnique.mockResolvedValue(null);
+    prisma.sale.findFirst.mockResolvedValue(baseSale({ rep: { rep_code: 'RW001' }, import_warnings: [PHONE_WARN, 'Customer: missing. Fill it in on the sale.'] }));
+    await expect(service.completeMissing('s1', { rep_id: 'rep-2' }, authUser(null))).rejects.toMatchObject({ code: 'SALE_DETAIL_NOT_MISSING' });
+  });
+
+  it('refuses the Unassigned rep itself as the new rep', async () => {
+    const { service, prisma, tx } = make(ALL);
+    prisma.client.findUnique.mockResolvedValue(null);
+    prisma.sale.findFirst.mockResolvedValue(baseSale({ rep: { rep_code: 'UNASSIGNED' }, import_warnings: [REP_WARN] }));
+    tx.rep.findUnique.mockResolvedValue({ status: 'active', rep_code: 'UNASSIGNED' });
+    await expect(service.completeMissing('s1', { rep_id: 'rep-x' }, authUser(null))).rejects.toMatchObject({ code: 'SALE_REP_INVALID' });
+  });
+
+  it('sets the client + products from the Unassigned client and re-mints the Sale ID', async () => {
+    const { service, prisma, tx } = make(ALL);
+    prisma.client.findUnique.mockResolvedValue({ id: 'c-un' }); // the seeded Unassigned client
+    const clientWarn = 'Client: "ZZ" was not found, so the sale was put under Unassigned client with no products. Set the client and its products on the sale.';
+    prisma.sale.findFirst.mockResolvedValue(
+      baseSale({ client_id: 'c-un', sale_code: '2026-11-14-UNASSIGNED', mpu_id: null, rep: { rep_code: 'RW001' }, sale_items: [], import_warnings: [clientWarn, PHONE_WARN] }),
+    );
+    tx.client.findUnique.mockResolvedValue({ id: 'c2', is_active: true, client_code: 'RF' });
+    tx.product.findMany.mockResolvedValue([{ id: 'p9', product_type: 'internet', is_active: true, product_type_ref: { behaviour: 'internet' } }]);
+    tx.sale.update.mockResolvedValue(baseSale());
+    await service.completeMissing('s1', { client_id: 'c2', product_ids: ['p9'] }, authUser(null));
+    const data = (tx.sale.update.mock.calls[0][0] as { data: Record<string, unknown> }).data;
+    expect(data).toMatchObject({ client_id: 'c2', sale_code: '2026-11-14-RF', import_warnings: [PHONE_WARN] });
+    expect(tx.saleItem.deleteMany).toHaveBeenCalledWith({ where: { sale_id: 's1' } });
+    expect(tx.saleItem.createMany).toHaveBeenCalled();
+  });
+
+  it('a client without products is refused', async () => {
+    const { service, prisma, tx } = make(ALL);
+    prisma.client.findUnique.mockResolvedValue({ id: 'c-un' });
+    prisma.sale.findFirst.mockResolvedValue(baseSale({ client_id: 'c-un', rep: { rep_code: 'RW001' }, import_warnings: [] }));
+    tx.client.findUnique.mockResolvedValue({ id: 'c2', is_active: true, client_code: 'RF' });
+    await expect(service.completeMissing('s1', { client_id: 'c2' }, authUser(null))).rejects.toMatchObject({ code: 'SALE_PRODUCTS_REQUIRED' });
+  });
+
+  it('the sale date changes only when the import could not read it, and never once paid', async () => {
+    const { service, prisma, tx } = make(ALL);
+    prisma.client.findUnique.mockResolvedValue(null);
+    const dateWarn = "Sale date: missing, so today's date was used. Change it on the sale; it decides the pay period.";
+    prisma.sale.findFirst.mockResolvedValue(baseSale({ rep: { rep_code: 'RW001' }, mpu_id: null, import_warnings: [dateWarn] }));
+    tx.client.findUnique.mockResolvedValue({ client_code: 'VF' });
+    tx.sale.update.mockResolvedValue(baseSale());
+    await service.completeMissing('s1', { sale_date: '2026-11-02' }, authUser(null));
+    expect((tx.sale.update.mock.calls[0][0] as { data: Record<string, unknown> }).data).toMatchObject({
+      sale_date: new Date('2026-11-02T00:00:00.000Z'),
+      sale_code: '2026-11-02-VF',
+      import_warnings: [],
+    });
+
+    prisma.sale.findFirst.mockResolvedValue(baseSale({ status: 'paid', rep: { rep_code: 'UNASSIGNED' }, import_warnings: [dateWarn] }));
+    await expect(service.completeMissing('s1', { sale_date: '2026-11-02' }, authUser(null))).rejects.toMatchObject({ code: 'SALE_NOTHING_MISSING' });
+  });
+});

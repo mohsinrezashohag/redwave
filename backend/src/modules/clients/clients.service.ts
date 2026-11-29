@@ -2,6 +2,7 @@
  * ClientsService — program-partner CRUD with soft-deactivate. — SRS CLNT-001/006
  * Reuses the Auth patterns: PrismaService + explicit AuditService logging on mutations.
  */
+import { UNASSIGNED_CLIENT_CODE } from '../../common/placeholders/placeholders';
 import {
   ConflictException,
   Injectable,
@@ -52,6 +53,7 @@ export class ClientsService {
   async findAll(query: ListClientsQuery) {
     const where: Prisma.ClientWhereInput = {
       ...activeStatusWhere(query.status),
+      client_code: { not: UNASSIGNED_CLIENT_CODE }, // the system placeholder is never picked (2026-11-30)
       ...(query.search
         ? {
             OR: [

@@ -5,6 +5,9 @@
  * stay NULL until Pay Run (#5). sale_date GOVERNS the pay period (#7). Data is scoped in the QUERY
  * via ScopeService (rep=own, manager=roster, admin=all). — SRS §8 / §16, arch §6.5
  */
+import { missingDetails, resolveWarnings, type MissingDetails, type MissingKey } from './sale-missing.logic';
+import { CompleteSaleDto } from './dto/complete-sale.dto';
+import { UNASSIGNED_CLIENT_CODE, UNASSIGNED_REP_CODE } from '../../common/placeholders/placeholders';
 import {
   ConflictException,
   ForbiddenException,
@@ -173,14 +176,18 @@ export class SalesService {
     db: Prisma.TransactionClient | PrismaService,
     dto: CreateSaleDto,
     user: AuthUser,
+    opts: { allowIncomplete?: boolean } = {},
   ) {
     const repId = dto.rep_id ?? user.repId;
     if (!repId) {
       throw new UnprocessableEntityException('rep_id is required (the caller has no linked rep)');
     }
-    await this.assertRepInScope(user, repId);
+    const rep = await db.rep.findUnique({ where: { id: repId }, select: { status: true, rep_code: true } });
+    // The import may put a row on the system Unassigned rep (2026-11-30); it is in nobody's roster, so the
+    // scope check does not apply to it. Every real rep is still checked. — common/placeholders
+    const onPlaceholderRep = !!opts.allowIncomplete && rep?.rep_code === UNASSIGNED_REP_CODE;
+    if (!onPlaceholderRep) await this.assertRepInScope(user, repId);
 
-    const rep = await db.rep.findUnique({ where: { id: repId }, select: { status: true } });
     if (!rep || rep.status !== 'active') {
       throw new UnprocessableEntityException('rep does not exist or is not active');
     }
@@ -193,14 +200,19 @@ export class SalesService {
       throw new UnprocessableEntityException('client does not exist or is inactive');
     }
 
-    const productById = await this.resolveProducts(db, client.id, dto.items.map((i) => i.product_id));
+    // An import row may arrive with no internet, or no product at all (2026-11-30, Naimur: import it and fix
+    // it by hand). Only the import passes allowIncomplete; manual entry keeps SALE-001a.
+    const productById = await this.resolveProducts(db, client.id, dto.items.map((i) => i.product_id), {
+      requireBase: !opts.allowIncomplete,
+    });
 
     // A possible duplicate is never refused: it is created FLAGGED and held for an approver, so it cannot be
     // validated (and so never reaches a pay run) until approved. Since 2026-11-28 the flag fires on the same
     // MPU, the same street address + city, or the same customer name for this client (App Review Feedback
     // High #3); the pure rule is `sale-duplicate.logic`. Deleted sales don't count. Runs on `db`, so inside an
     // import commit it also sees the batch's own earlier rows. — §14 rule 8
-    const duplicateOf = await this.findDuplicateFor(db, client.id, dto);
+    // Sales parked on the Unassigned client are unrelated households, so they are not compared to each other.
+    const duplicateOf = client.client_code === UNASSIGNED_CLIENT_CODE ? null : await this.findDuplicateFor(db, client.id, dto);
 
     const saleDate = dto.sale_date ?? todayInWinnipeg();
     const isGreenfield = dto.is_greenfield ?? false;
@@ -280,6 +292,7 @@ export class SalesService {
     db: Prisma.TransactionClient | PrismaService,
     clientId: string,
     productIds: string[],
+    opts: { requireBase?: boolean } = {},
   ): Promise<Map<string, ResolvedProduct>> {
     const products = await db.product.findMany({
       where: { id: { in: productIds }, client_id: clientId },
@@ -305,7 +318,7 @@ export class SalesService {
       const behaviour = productById.get(id)?.product_type_ref?.behaviour;
       return behaviour === 'internet' || behaviour === 'greenfield';
     });
-    if (!hasInternetBase) {
+    if (!hasInternetBase && opts.requireBase !== false) {
       throw new UnprocessableEntityException(
         'a sale must include an internet activation (the mandatory base); add-ons cannot be sold standalone',
       );
@@ -408,6 +421,168 @@ export class SalesService {
     return (await this.decorate([updated]))[0];
   }
 
+  /**
+   * Complete what an import left on a stand-in (2026-11-30, Naimur): the right rep instead of Unassigned, the
+   * client and its products instead of the Unassigned client, a product the import left off, an unreadable
+   * sale date, a missing customer. Each field is accepted ONLY when the sale is missing it (`missingDetails`),
+   * so this is never a way round the 5-day edit window or the immutable identity fields (§14 rule 13). Allowed
+   * while entered/validated only: a sale in a pay run or paid is never touched (#2/#7). A new client or sale
+   * date re-mints the Sale ID; a new client re-runs the duplicate check (a match holds the sale, §14 rule 8).
+   * The warnings a completion settles are removed; the rest stay. Audited.
+   */
+  async completeMissing(id: string, dto: CompleteSaleDto, user: AuthUser) {
+    const { before, after } = await this.prisma.$transaction(async (tx) => {
+      const sale = await this.loadScoped(id, user, tx);
+      const placeholderClientId = await this.placeholderClientId();
+      const missing = missingDetails({
+        status: sale.status,
+        rep_code: sale.rep?.rep_code,
+        client_code: placeholderClientId && sale.client_id === placeholderClientId ? UNASSIGNED_CLIENT_CODE : null,
+        import_warnings: sale.import_warnings,
+      });
+      if (!missing) throw new DomainError('SALE_NOTHING_MISSING', 'This sale has no missing details to complete.');
+      const refuse = (what: string): never => {
+        throw new DomainError('SALE_DETAIL_NOT_MISSING', `The ${what} of this sale is not missing, so it cannot be changed here. Use Edit instead.`);
+      };
+      const fixed: MissingKey[] = [];
+      const data: Prisma.SaleUncheckedUpdateInput = {};
+
+      if (dto.rep_id !== undefined) {
+        if (!missing.rep) refuse('rep');
+        const rep = await tx.rep.findUnique({ where: { id: dto.rep_id }, select: { status: true, rep_code: true } });
+        if (!rep || rep.status !== 'active' || rep.rep_code === UNASSIGNED_REP_CODE) {
+          throw new DomainError('SALE_REP_INVALID', 'Choose an active rep.');
+        }
+        await this.assertRepInScope(user, dto.rep_id);
+        data.rep_id = dto.rep_id;
+        fixed.push('rep');
+      }
+
+      let clientId = sale.client_id;
+      let clientCode: string | null = null;
+      if (dto.client_id !== undefined) {
+        if (!missing.client) refuse('client');
+        const client = await tx.client.findUnique({
+          where: { id: dto.client_id },
+          select: { id: true, is_active: true, client_code: true },
+        });
+        if (!client || !client.is_active || client.client_code === UNASSIGNED_CLIENT_CODE) {
+          throw new DomainError('SALE_CLIENT_INVALID', 'Choose an active client.');
+        }
+        if (!dto.product_ids || dto.product_ids.length === 0) {
+          throw new DomainError('SALE_PRODUCTS_REQUIRED', 'Choose the products of the sale for this client.');
+        }
+        clientId = client.id;
+        clientCode = client.client_code;
+        data.client_id = client.id;
+        fixed.push('client');
+      }
+
+      if (dto.product_ids !== undefined) {
+        if (!missing.products) refuse('product list');
+        // The import already let this sale in without internet; a completion may keep it so (fixed by hand).
+        const productById = await this.resolveProducts(tx, clientId, dto.product_ids, { requireBase: false });
+        if (sale.sale_items.some((i) => i.commission_paid !== null || i.rate_applied !== null)) {
+          throw new DomainError('SALE_EDIT_FROZEN_ITEM', WINDOW_CLOSED); // defensive (#2)
+        }
+        await tx.saleItem.deleteMany({ where: { sale_id: sale.id } });
+        if (dto.product_ids.length > 0) {
+          await tx.saleItem.createMany({
+            data: dto.product_ids.map((pid) => ({ sale_id: sale.id, ...itemCreate(productById, pid, sale.is_greenfield) })),
+          });
+        }
+        fixed.push('products');
+      }
+
+      let saleDate = sale.sale_date.toISOString().slice(0, 10); // stored at UTC midnight: this IS the date
+      if (dto.sale_date !== undefined) {
+        if (!missing.sale_date) refuse('sale date');
+        saleDate = dto.sale_date;
+        data.sale_date = dateOnly(dto.sale_date); // still governs the pay period (#7)
+        fixed.push('sale_date');
+      }
+
+      if (dto.customer_first_name !== undefined || dto.customer_last_name !== undefined) {
+        if (!missing.customer) refuse('customer');
+        Object.assign(
+          data,
+          customerNameFields({
+            customer_name: [dto.customer_first_name, dto.customer_last_name].filter(Boolean).join(' '),
+            customer_first_name: dto.customer_first_name,
+            customer_last_name: dto.customer_last_name,
+          }),
+        );
+        fixed.push('customer');
+      }
+
+      if (fixed.length === 0) throw new DomainError('SALE_EDIT_NO_CHANGES', 'Nothing was changed.');
+
+      // The Sale ID is built from the date and the client, so a new one of either re-mints it. — SALE-003
+      if (data.client_id !== undefined || data.sale_date !== undefined) {
+        if (!clientCode) {
+          clientCode =
+            (await tx.client.findUnique({ where: { id: clientId }, select: { client_code: true } }))?.client_code ?? '';
+        }
+        const base = saleCodeBase({ saleDate, clientCode, mpuId: sale.mpu_id });
+        const existingCount = await tx.sale.count({
+          where: { id: { not: sale.id }, OR: [{ sale_code: base }, { sale_code: { startsWith: `${base}-` } }] },
+        });
+        data.sale_code = withSuffix(base, existingCount);
+      }
+      // On a real client for the first time: compare it with that client's sales (§14 rule 8).
+      if (data.client_id !== undefined && !sale.duplicate_of_sale_id) {
+        const dup = await this.findDuplicateFor(tx, clientId, {
+          mpu_id: sale.mpu_id ?? undefined,
+          street: sale.street,
+          city: sale.city,
+          customer_name: (data.customer_name as string | undefined) ?? sale.customer_name,
+        });
+        if (dup && dup.id !== sale.id) {
+          Object.assign(data, {
+            status: 'entered',
+            validated_by: null,
+            validated_at: null,
+            duplicate_of_sale_id: dup.id,
+            duplicate_reason: dup.reason,
+          });
+        }
+      }
+      data.import_warnings = resolveWarnings(sale.import_warnings, fixed);
+      const updated = await tx.sale.update({ where: { id: sale.id }, data, include: SALE_INCLUDE });
+      return {
+        before: {
+          rep_id: sale.rep_id,
+          client_id: sale.client_id,
+          sale_code: sale.sale_code,
+          sale_date: sale.sale_date.toISOString().slice(0, 10),
+          customer_name: sale.customer_name,
+          product_ids: sale.sale_items.map((i) => i.product_id),
+          import_warnings: sale.import_warnings,
+        },
+        after: {
+          fixed,
+          rep_id: updated.rep_id,
+          client_id: updated.client_id,
+          sale_code: updated.sale_code,
+          sale_date: saleDate,
+          customer_name: updated.customer_name,
+          product_ids: dto.product_ids ?? null,
+          status: updated.status,
+          import_warnings: updated.import_warnings,
+        },
+      };
+    });
+    await this.audit.log({
+      actorId: user.id,
+      entityType: 'sales',
+      entityId: id,
+      action: 'complete_missing',
+      before: before as Prisma.InputJsonValue,
+      after: after as Prisma.InputJsonValue,
+    });
+    return this.findOne(id, user);
+  }
+
   /** Approve a sale flagged as a possible duplicate: it is validated in the same write. Idempotent. — 2026-11-16, 2026-11-28 */
   async approveDuplicate(id: string, user: AuthUser) {
     const sale = await this.loadScoped(id, user);
@@ -458,9 +633,9 @@ export class SalesService {
     tx: Prisma.TransactionClient,
     dto: CreateSaleDto,
     user: AuthUser,
-    opts: { importBatchId?: string; importWarnings?: string[] } = {},
+    opts: { importBatchId?: string; importWarnings?: string[]; allowIncomplete?: boolean } = {},
   ) {
-    const resolved = await this.resolveSaleCreate(tx, dto, user);
+    const resolved = await this.resolveSaleCreate(tx, dto, user, { allowIncomplete: opts.allowIncomplete });
     const existingCount = await tx.sale.count({
       where: { OR: [{ sale_code: resolved.base }, { sale_code: { startsWith: `${resolved.base}-` } }] },
     });
@@ -1223,11 +1398,31 @@ export class SalesService {
    * the edit window's last day, whether the sale is editable right now, and whether an edit request is
    * pending — so the UI does no date math. Two batch queries per response.
    */
-  private async decorate<T extends { id: string; status: string; created_at: Date; duplicate_of_sale_id?: string | null }>(
+  private async decorate<
+    T extends {
+      id: string;
+      status: string;
+      created_at: Date;
+      duplicate_of_sale_id?: string | null;
+      client_id?: string;
+      import_warnings?: string[];
+      rep?: { rep_code: string } | null;
+    },
+  >(
     sales: T[],
-  ): Promise<Array<T & { duplicate_of_sale_code: string | null; edit_window_ends_on: string; editable: boolean; has_pending_edit_request: boolean }>> {
+  ): Promise<
+    Array<
+      T & {
+        duplicate_of_sale_code: string | null;
+        edit_window_ends_on: string;
+        editable: boolean;
+        has_pending_edit_request: boolean;
+        missing_details: MissingDetails | null;
+      }
+    >
+  > {
     if (sales.length === 0) return [];
-    const [codes, pending] = await Promise.all([
+    const [codes, pending, placeholderClientId] = await Promise.all([
       this.saleCodesById(sales.map((s) => s.duplicate_of_sale_id ?? '')),
       this.prisma.saleEditRequest
         ? this.prisma.saleEditRequest.findMany({
@@ -1235,6 +1430,7 @@ export class SalesService {
             select: { sale_id: true },
           })
         : Promise.resolve([] as { sale_id: string }[]),
+      this.placeholderClientId(),
     ]);
     const pendingSet = new Set(pending.map((p) => p.sale_id));
     const today = todayInWinnipeg();
@@ -1244,7 +1440,29 @@ export class SalesService {
       edit_window_ends_on: editWindowEndsOn(s.created_at),
       editable: isSaleEditable(s.status, s.created_at, today),
       has_pending_edit_request: pendingSet.has(s.id),
+      // What an import left on a stand-in, so the sale page offers to complete it. — sale-missing.logic
+      missing_details: missingDetails({
+        status: s.status,
+        rep_code: s.rep?.rep_code,
+        client_code: placeholderClientId && s.client_id === placeholderClientId ? UNASSIGNED_CLIENT_CODE : null,
+        import_warnings: s.import_warnings,
+      }),
     }));
+  }
+
+  /** The system Unassigned client's id (2026-11-30), looked up once; null until the bootstrap seed made it. */
+  private placeholderClientLookup?: Promise<string | null>;
+  private placeholderClientId(): Promise<string | null> {
+    if (typeof this.prisma.client?.findUnique !== 'function') return Promise.resolve(null); // narrow test doubles
+    this.placeholderClientLookup ??= Promise.resolve(
+      this.prisma.client.findUnique({ where: { client_code: UNASSIGNED_CLIENT_CODE }, select: { id: true } }),
+    )
+      .then((c) => c?.id ?? null)
+      .catch(() => null);
+    return this.placeholderClientLookup.then((id) => {
+      if (id === null) this.placeholderClientLookup = undefined; // seeded later: look again next time
+      return id;
+    });
   }
 
   private async attachPeriods<

@@ -48,9 +48,9 @@ describe('ClientsService', () => {
     prisma.client.count.mockResolvedValue(0);
     const page = await service.findAll({ status: 'active' });
     expect(prisma.client.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { is_active: true } }),
+      expect.objectContaining({ where: { is_active: true, client_code: { not: 'UNASSIGNED' } } }), // placeholder hidden (2026-11-30)
     );
-    expect(prisma.client.count).toHaveBeenCalledWith({ where: { is_active: true } });
+    expect(prisma.client.count).toHaveBeenCalledWith({ where: { is_active: true, client_code: { not: 'UNASSIGNED' } } });
     expect(page).toEqual({ data: [], meta: { total: 0, page: 1, limit: 20, pageCount: 0 } });
   });
 

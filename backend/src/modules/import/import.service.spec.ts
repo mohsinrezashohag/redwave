@@ -46,7 +46,7 @@ function make(parseRows: Record<string, unknown>[] = [], headers: string[] = [])
   const prisma = {
     importFieldMapping: { findUnique: jest.fn() },
     sale: { findMany: jest.fn().mockResolvedValue([]) },
-    client: { findMany: jest.fn().mockResolvedValue([]) },
+    client: { findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn().mockResolvedValue(null) },
     product: { findMany: jest.fn().mockResolvedValue([]) },
     productTypeCatalogue: {
       findMany: jest.fn().mockResolvedValue([
@@ -55,7 +55,7 @@ function make(parseRows: Record<string, unknown>[] = [], headers: string[] = [])
         { key: 'home_phone', label: 'Home Phone', behaviour: 'standard_addon' },
       ]),
     },
-    rep: { findMany: jest.fn().mockResolvedValue([]) },
+    rep: { findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn().mockResolvedValue(null) },
     payPeriod: { findMany: jest.fn().mockResolvedValue([]) },
     holdbackLedger: { findMany: jest.fn().mockResolvedValue([]) },
     holdbackReleaseSetting: { findFirst: jest.fn().mockResolvedValue({ release_rule: 'next_cycle_after_30_days' }) },
@@ -215,7 +215,7 @@ describe('ImportService.commit — LIVE sales (sales_entry:sales — IMP-013)', 
     // ONE ROW = ONE SALE, with every listed product type as an item.
     expect(dto.items).toEqual([{ product_id: 'p-int' }, { product_id: 'p-tv' }]);
     expect(dto.customer_name).toBe('Jane Doe');
-    expect(opts).toEqual({ importBatchId: 'b1', importWarnings: [] }); // provenance (IMP-008) + no warnings
+    expect(opts).toEqual({ importBatchId: 'b1', importWarnings: [], allowIncomplete: true }); // provenance (IMP-008) + no warnings
     expect(tx.sale.create).not.toHaveBeenCalled(); // the handler itself writes no sale row
   });
 
@@ -658,12 +658,57 @@ describe('LIVE sales from a VF/CTI bill sheet (2026-11-28)', () => {
     expect(r.issue).toMatch(/VF has no tv product, so tv was left off this sale/);
   });
 
-  it('a row with no internet left is skipped with the reason (the minimum)', async () => {
-    const { service, prisma } = arrange([row({ Product: 'Drop permit', Internet: 'FALSE', TV: 'FALSE' })]);
+  // Missing required values go on stand-ins with a warning, never skip the row (Naimur, 2026-11-30).
+  const withPlaceholders = (rows: Record<string, unknown>[]) => {
+    const h = arrange(rows);
+    h.prisma.client.findUnique.mockResolvedValue({ id: 'c-unassigned' });
+    h.prisma.rep.findUnique.mockResolvedValue({ status: 'active' });
+    return h;
+  };
+
+  it('an unknown rep is imported on the Unassigned rep, with a warning saying so', async () => {
+    const { service, prisma } = withPlaceholders([row({ 'Agent ID': 'Redwave63' })]);
+    await stageVf(service);
+    const [r] = stagedRows(prisma);
+    expect(r.match_status).toBe('matched');
+    expect(r.mapped_data.rep_code).toBe('UNASSIGNED');
+    expect(r.issue).toMatch(/Rep: "REDWAVE63" was not found among active reps, so the sale was assigned to Unassigned./);
+  });
+
+  it('an unknown client is imported on the Unassigned client with no products', async () => {
+    const { service, prisma } = withPlaceholders([row({ Channel: 'ZZ' })]);
+    await stageVf(service);
+    const [r] = stagedRows(prisma);
+    expect(r.match_status).toBe('matched');
+    expect(r.mapped_data.client_code).toBe('UNASSIGNED');
+    expect(r.mapped_data.product_types ?? null).toBeNull();
+    expect(r.issue).toMatch(/Client: "ZZ" was not found, so the sale was put under Unassigned client with no products./);
+  });
+
+  it("a missing sale date becomes today's date, a missing customer \"(no name)\", both with warnings", async () => {
+    const { service, prisma } = withPlaceholders([row({ 'Sale Date': '', "Customer's First Name": '', "Customer's Last Name": '' })]);
+    await stageVf(service);
+    const [r] = stagedRows(prisma);
+    expect(r.match_status).toBe('matched');
+    expect(r.mapped_data.sale_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(r.mapped_data.customer_name).toBe('(no name)');
+    expect(r.issue).toMatch(/Sale date: missing, so today's date was used./);
+    expect(r.issue).toMatch(/Customer: missing./);
+  });
+
+  it('without the seeded placeholders an unknown rep still errors (never a silent pick)', async () => {
+    const { service, prisma } = arrange([row({ 'Agent ID': 'Redwave63' })]);
     await stageVf(service);
     const [r] = stagedRows(prisma);
     expect(r.match_status).toBe('error');
-    expect(r.issue).toMatch(/^Product types: no internet on this sale/);
+  });
+
+  it('a row with no internet is IMPORTED with a warning (Naimur, 2026-11-30)', async () => {
+    const { service, prisma } = arrange([row({ Product: 'Drop permit', Internet: 'FALSE', TV: 'FALSE' })]);
+    await stageVf(service);
+    const [r] = stagedRows(prisma);
+    expect(r.match_status).toBe('matched');
+    expect(r.issue).toMatch(/Product types: no product on this sale could be imported/);
   });
 });
 

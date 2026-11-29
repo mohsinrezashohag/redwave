@@ -22,7 +22,7 @@ export function ImportWarningsBanner({ active, onShow, onClear }: { active: bool
   if (active) {
     return (
       <Banner tone="info" title="Showing sales imported with missing data">
-        Each one lists what the import left empty. Add the missing part on the sale, or mark it as checked.{' '}
+        Each one lists what the import left empty. Open a sale and use Complete missing details (for example to assign the rep), or mark it as checked.{' '}
         <Button variant="tertiary" size="sm" onClick={onClear}>
           Show all sales
         </Button>
@@ -31,8 +31,9 @@ export function ImportWarningsBanner({ active, onShow, onClear }: { active: bool
   }
   return (
     <Banner tone="warning" title={`${total} sale${total === 1 ? ' was' : 's were'} imported with missing data`}>
-      The import left something empty on {total === 1 ? 'it' : 'them'}, for example a product the client had not set up. Check
-      them before they are paid.{' '}
+      The import could not fill everything in, for example a rep it could not find (those sales sit on Unassigned and are
+      not paid until a rep is assigned), a missing date or a product the client had not set up. They already count, so
+      check them before the next commission report.{' '}
       <Button variant="tertiary" size="sm" onClick={onShow}>
         Review them
       </Button>

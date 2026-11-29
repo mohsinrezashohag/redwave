@@ -209,6 +209,21 @@ export default function PayRunDetailPage() {
         </Banner>
       )}
 
+      {/* Imported sales with no rep (2026-11-30) sit on the system Unassigned rep. Nobody is paid for them, so
+          this report leaves them out until a rep is assigned. The count is the server's. */}
+      {isDraft && (run.sales_without_rep ?? 0) > 0 && (
+        <Banner
+          tone="danger"
+          title={`${run.sales_without_rep} sale${run.sales_without_rep === 1 ? '' : 's'} in this window ${run.sales_without_rep === 1 ? 'has' : 'have'} no rep and will not be paid`}
+        >
+          An import could not find the rep, so {run.sales_without_rep === 1 ? 'it was' : 'they were'} put on Unassigned and left out of
+          this report. Assign the right rep on each sale, then refresh this report to include {run.sales_without_rep === 1 ? 'it' : 'them'}.{' '}
+          <Button variant="tertiary" size="sm" onClick={() => navigate('/sales?has_import_warnings=true')}>
+            Assign reps
+          </Button>
+        </Banner>
+      )}
+
       <div className={styles.summary}>
         <StatCard label="Reps" value={String(lines.length)} />
         <StatCard label="Total commission" value={money(sumMoney(lines.map((l) => l.commission)))} />

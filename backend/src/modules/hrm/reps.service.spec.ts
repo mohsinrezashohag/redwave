@@ -186,6 +186,7 @@ describe('RepsService.findAll — filters & sensitive redaction (HRM-007/008)', 
         where: {
           status: 'active',
           field_manager_id: 'mgr-1',
+          rep_code: { not: 'UNASSIGNED' }, // the system placeholder is hidden (2026-11-30)
           OR: [
             { full_name: { contains: 'red', mode: 'insensitive' } },
             { rep_code: { contains: 'red', mode: 'insensitive' } },
