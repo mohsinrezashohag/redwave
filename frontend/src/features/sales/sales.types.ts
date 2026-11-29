@@ -80,6 +80,8 @@ export type ValidateSaleBody = components['schemas']['ValidateSaleDto'];
 export type SetGreenfieldBody = components['schemas']['SetGreenfieldDto'];
 export type BulkValidateBody = components['schemas']['BulkValidateDto'];
 export type UpdateSaleBody = components['schemas']['UpdateSaleDto'];
+export type CompleteSaleBody = components['schemas']['CompleteSaleDto'];
+export type SaleMissingDetails = components['schemas']['SaleMissingDetailsResponse'];
 
 /** The signed-in rep's own profile (only the Agent ID is read, for the sale form). */
 export type OwnRepProfile = components['schemas']['MyRepProfileResponse'];

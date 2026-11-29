@@ -10,6 +10,7 @@
  *   • Genesis rep rates (one default rate per product type). No tiers and no split since 2026-11-13.
  *   • The 2026 bi-weekly pay periods, expense-category catalogue, notification settings, chatbot config.
  */
+import { UNASSIGNED_CLIENT_CODE, UNASSIGNED_CLIENT_NAME, UNASSIGNED_REP_CODE, UNASSIGNED_REP_NAME } from '../../src/common/placeholders/placeholders';
 import { PrismaClient, PermissionAction, Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import {
@@ -448,6 +449,26 @@ export async function seedBootstrap(prisma: PrismaClient): Promise<{ superAdminU
       },
     });
   }
+
+  // Placeholders for imported sales with an unknown rep or client (2026-11-30). Never a person, never billed:
+  // pay runs and the leaderboard leave the rep out; the client has no products or rates. Idempotent.
+  await prisma.client.upsert({
+    where: { client_code: UNASSIGNED_CLIENT_CODE },
+    update: {},
+    create: { client_code: UNASSIGNED_CLIENT_CODE, name: UNASSIGNED_CLIENT_NAME, market: 'CA', supplies_mpu_id: false, is_active: true },
+  });
+  await prisma.rep.upsert({
+    where: { rep_code: UNASSIGNED_REP_CODE },
+    update: {},
+    create: {
+      rep_code: UNASSIGNED_REP_CODE,
+      full_name: UNASSIGNED_REP_NAME,
+      field_manager_id: superAdminUser.id,
+      status: 'active',
+      hire_date: new Date('2026-01-01T00:00:00.000Z'),
+    },
+  });
+
 
   console.log(
     `Bootstrap: ${MODULE_KEYS.length} modules, ${permissions.length} permissions, 4 roles, ` +

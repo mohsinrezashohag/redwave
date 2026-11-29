@@ -24,7 +24,8 @@ import { StorageService, UploadedFile } from '../../common/storage/storage.servi
 import { SalesService } from '../sales/sales.service';
 import { NOTIFICATION_EMITTER, NotificationEmitter } from '../../common/notifications/notification-emitter';
 import { applyMapping, RawRow } from './mapping.logic';
-import { cleanMappedRow, invalidFields } from './clean.logic';
+import { cleanMappedRow, forgetInvalid, invalidFields } from './clean.logic';
+import { todayInWinnipeg } from '../../common/timezone';
 import { suggestMapping } from './suggest-mapping.logic';
 import { fieldTypesFor, TARGET_FIELDS, targetKey } from './target-fields';
 import { dropUnusedRows, ParserService } from './parsing/parser.service';
@@ -38,6 +39,7 @@ import {
   classifyHistoricalSaleRow,
   classifyKmRateRow,
   classifyLiveSaleRow,
+  dateIssue,
   classifyProductRow,
   classifyRepRow,
   classifySalesRow,
@@ -68,7 +70,8 @@ import { applyCommissionFlatRate } from './handlers/commission-config.handler';
 import { applyClient, applyHistoricalSale, applyProduct, applyRep } from './handlers/master.handlers';
 import { splitServiceAddress } from './address.logic';
 import { foldName } from './product-name.logic';
-import { IMPORT_WARNINGS_KEY, salvageLiveRow } from './salvage.logic';
+import { IMPORT_WARNINGS_KEY, placeholdersFor, salvageLiveRow } from './salvage.logic';
+import { UNASSIGNED_CLIENT_CODE, UNASSIGNED_REP_CODE } from '../../common/placeholders/placeholders';
 import { resolveClientRef, resolveRepRef } from './party-resolve.logic';
 import { quote, rowIssue } from './issue-format.logic';
 import { CreateImportDto } from './dto/create-import.dto';
@@ -1101,6 +1104,13 @@ export class ImportService {
     const mpuKey = (cid: string, mpu: string) => `${cid}|${mpu.trim().toLowerCase()}`;
     const existingByMpu = new Map(existing.map((s) => [mpuKey(s.client_id, s.mpu_id ?? ''), s.sale_code]));
     const seenInFile = new Set<string>();
+    // The system placeholders a row is put on when its rep or client is missing (2026-11-30, Naimur).
+    // When the bootstrap seed has not created them yet, the row errors as before.
+    const [placeholderClient, placeholderRep] = await Promise.all([
+      this.prisma.client.findUnique({ where: { client_code: UNASSIGNED_CLIENT_CODE }, select: { id: true } }),
+      this.prisma.rep.findUnique({ where: { rep_code: UNASSIGNED_REP_CODE }, select: { status: true } }),
+    ]);
+    const today = todayInWinnipeg();
     return mappedRows.map((r) => {
       const cid = byCode.get(up(str(r, 'client_code')));
       const mpu = str(r, 'mpu_id');
@@ -1146,34 +1156,59 @@ export class ImportService {
         invalid: invalidFields(r),
         status: str(r, 'status'),
       });
-      r.product_types = salvage.types.length > 0 ? salvage.types.join(',') : (str(r, 'product_types') ?? null);
+      // An unknown client leaves no product to match, so the types are cleared (not kept as written).
+      r.product_types = salvage.types.length > 0 ? salvage.types.join(',') : cid ? (str(r, 'product_types') ?? null) : null;
       if (!salvage.keepProductName) r.product_name = null;
       for (const field of salvage.clear) r[field] = null;
-      r[IMPORT_WARNINGS_KEY] = salvage.warnings;
+
+      // Missing required values get a placeholder + a warning instead of skipping the row. — salvage.logic
+      const repCell = str(r, 'rep_code');
+      const ambiguous = repAmbiguous.get(r);
+      const repKnown = !!repCell && !ambiguous && activeReps.has(up(repCell));
+      const customer =
+        str(r, 'customer_name') ??
+        ([str(r, 'customer_first_name'), str(r, 'customer_last_name')].filter(Boolean).join(' ') || null);
+      const placeholders = placeholdersFor({
+        clientKnown: !!cid || !placeholderClient,
+        clientCell: str(r, 'client_code'),
+        repKnown: repKnown || placeholderRep?.status !== 'active',
+        repCell,
+        repCandidates: ambiguous ?? null,
+        saleDateOk: !dateIssue(r, 'sale_date', true),
+        saleDateCell: invalidFields(r).sale_date ?? str(r, 'sale_date'),
+        hasCustomer: !!customer,
+        today,
+        placeholderRepCode: UNASSIGNED_REP_CODE,
+        placeholderClientCode: UNASSIGNED_CLIENT_CODE,
+      });
+      for (const [field, value] of Object.entries(placeholders.set)) {
+        r[field] = value;
+        forgetInvalid(r, field);
+      }
+      const warnings = [...placeholders.warnings, ...salvage.warnings];
+      r[IMPORT_WARNINGS_KEY] = warnings;
+      const onPlaceholderClient = !cid && !!placeholders.set.client_code;
+      const onPlaceholderRep = !!placeholders.set.rep_code;
 
       const note = repNotes.get(r);
       const classified = classifyLiveSaleRow(r, {
-        clientExists: !!cid,
-        repActive: activeReps.has(up(str(r, 'rep_code'))),
+        clientExists: !!cid || onPlaceholderClient,
+        repActive: onPlaceholderRep || repKnown,
         unknownProductTypes: [],
         suggestion: null,
         missingProductTypes: [],
-        // The salvage decides the internet minimum itself, with a more specific message (below).
+        // The salvage decides the internet minimum itself and warns about it.
         hasInternetBase: true,
         duplicateOf,
+        allowNoProducts: true,
       });
       // A rep matched by name is shown on the row so the operator can check it before committing.
-      const ambiguous = repAmbiguous.get(r);
       if (ambiguous && classified.match_status === 'error') {
-        return { ...classified, issue: rowIssue('rep_code', `${quote(str(r, 'rep_code'))} matches more than one rep (${ambiguous})`, 'Use the rep code or partner code instead') };
+        return { ...classified, issue: rowIssue('rep_code', `${quote(repCell)} matches more than one rep (${ambiguous})`, 'Use the rep code or partner code instead') };
       }
-      // The minimum comes first: an error the classifier found, else no internet left after salvage.
-      // A generic "Product types: missing" gives way to the salvage's specific reason (e.g. only add-ons).
-      const genericProducts = classified.match_status === 'error' && (classified.issue ?? '').startsWith('Product types:');
-      if (classified.match_status === 'error' && !(genericProducts && salvage.skip)) return classified;
-      if (salvage.skip) return { match_status: 'error' as const, issue: salvage.skip };
-      // Notes (rep matched by name, accepted duplicate) and the salvage warnings, one per line.
-      const lines = [classified.issue ?? note, ...salvage.warnings].filter((x): x is string => !!x);
+      if (classified.match_status === 'error') return classified;
+      // Notes (rep matched by name, accepted duplicate) and the warnings, one per line.
+      const lines = [classified.issue ?? note, ...warnings].filter((x): x is string => !!x);
       return { ...classified, issue: lines.length > 0 ? lines.join('\n') : null };
     });
   }

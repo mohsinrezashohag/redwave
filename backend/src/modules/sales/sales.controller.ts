@@ -3,6 +3,7 @@
  * Every route declares its (sales, action) permission; the global guard enforces it, and the
  * service additionally scopes data per caller (rep=own / manager=roster / admin=all).
  */
+import { CompleteSaleDto } from './dto/complete-sale.dto';
 import {
   Body,
   Controller,
@@ -192,6 +193,23 @@ export class SalesController {
   @ApiOkResponse({ type: SaleResponse })
   dismissImportWarnings(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.sales.dismissImportWarnings(id, user);
+  }
+
+  @Post(':id/complete-missing')
+  @HttpCode(200)
+  @RequirePermission('sales', 'edit')
+  @ApiOperation({
+    summary: 'Complete what an import left on a stand-in (2026-11-30)',
+    description:
+      'Requires sales:edit. Sets the rep (only from the Unassigned rep), the client with its products (only from the Unassigned client), the products (only when the import left one off), the sale date (only when it could not be read) or the customer (only when missing). Allowed while entered/validated, even after the 5-day window. Re-mints the Sale ID on a new client or date; removes the warnings it settles. Scoped + audited.',
+  })
+  @ApiOkResponse({ type: SaleResponse })
+  completeMissing(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CompleteSaleDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.sales.completeMissing(id, dto, user);
   }
 
   @Post(':id/approve-duplicate')

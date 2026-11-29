@@ -145,6 +145,12 @@ export function invalidFields(row: RawRow): Record<string, string> {
   return INVALID.get(row) ?? {};
 }
 
+/** Forget a field's parse failure once a placeholder replaced it (2026-11-30, salvage placeholders). */
+export function forgetInvalid(row: RawRow, field: string): void {
+  const invalid = INVALID.get(row);
+  if (invalid) delete invalid[field];
+}
+
 /** The parse-failure message for a field's type. Kept for callers outside the classifiers; see issue-format. */
 export function invalidMessage(field: string, type: FieldType): string {
   switch (type) {

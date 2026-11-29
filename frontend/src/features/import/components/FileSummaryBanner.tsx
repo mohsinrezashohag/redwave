@@ -37,7 +37,7 @@ export function FileSummaryBanner({ summary, committed = false }: { summary: Imp
       <p className={styles.summaryLine}>
         {plural(counts.total, 'row')} in the file{parts.length > 0 ? `: ${parts.join(', ')}.` : '.'}
         {counts.with_warnings > 0 &&
-          ' Rows with something left empty are imported anyway; the missing part is listed on each row and on the sale, to add later if needed.'}
+          ' Rows with something missing are imported anyway and count right away. A missing rep, client, date or customer gets a stand-in (for example the Unassigned rep, who is never paid), and each gap is listed on the row and on the sale. Complete them on the sale before the next commission report.'}
         {counts.held > 0 && ' Held rows do not count and are not paid until approved in Sales, Needs review.'}
         {counts.skipped > 0 && ' Skipped rows miss something required; download the error report to fix and re-import them.'}
       </p>

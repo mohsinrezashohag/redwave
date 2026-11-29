@@ -1,9 +1,9 @@
 /**
- * Salvage a live-sale row — PURE. Redwave's rule (2026-11-30): an import must not fail on data it can do
- * without. A row is SKIPPED only when it misses the minimum (a client, an active rep, a readable sale date, a
- * customer, and at least one internet product the client has). Everything else is kept if usable, LEFT EMPTY
- * if not, and explained in a warning written the standard way (`issue-format.logic`), so the sale is created
- * now and corrected later.
+ * Salvage a live-sale row — PURE. Redwave's rule (2026-11-30, Naimur): an import must not fail on data it can
+ * do without, and EVERY row with data is imported. Whatever is usable is kept; what is not is LEFT EMPTY, and a
+ * missing required value (rep, client, sale date, customer) gets a placeholder (`placeholdersFor`, below).
+ * Each is explained in a warning written the standard way (`issue-format.logic`), so the sale is created now
+ * and corrected later.
  *
  * Money note: dropping an add-on the client has no product for means the rep is not paid for it until someone
  * adds it. That is why every dropped product is a warning carried onto the SALE (`sales.import_warnings`),
@@ -46,10 +46,7 @@ export interface SalvageResult {
   /** Fields to blank on the row. */
   clear: string[];
   warnings: string[];
-  /**
-   * Set when no internet product is left, which the minimum cannot do without: the row is skipped with this
-   * message (it names why, e.g. the client has no internet product, or only add-ons were listed).
-   */
+  /** Always null since 2026-11-30: every row with data is imported (kept for callers that still read it). */
   skip: string | null;
 }
 
@@ -83,13 +80,14 @@ export function salvageLiveRow(input: SalvageInput): SalvageResult {
     }
   }
 
-  // 3. Types the client has no product for are left off (add-ons) or end the row (no internet left).
+  // 3. Types the client has no product for are left off. With the client unknown, no product can be matched,
+  //    so none are added; the client's own warning (placeholdersFor) explains it.
+  if (!input.clientKnown) types = [];
   let missingBase: string[] = [];
   if (input.clientKnown) {
     const missing = types.filter((t) => !input.availableTypes.has(t));
     missingBase = missing.filter((t) => input.isBase(t));
-    const missingAddOns = missing.filter((t) => !input.isBase(t));
-    for (const t of missingAddOns) {
+    for (const t of missing) {
       warnings.push(
         rowIssue(
           'product_types',
@@ -117,18 +115,87 @@ export function salvageLiveRow(input: SalvageInput): SalvageResult {
     warnings.push(rowIssue('status', `${quote(input.status)} is not a known status, so it was ignored`, 'No action needed'));
   }
 
-  // 5. The minimum: an internet product must be left.
-  let skip: string | null = null;
-  if (!types.some((t) => input.isBase(t))) {
-    skip =
-      missingBase.length > 0
-        ? rowIssue('product_types', `${input.clientCode} has no internet product set up, and every sale needs one`, 'Add the internet product under Clients, then re-import this row')
-        : rowIssue(
-            'product_types',
-            'no internet on this sale, and every sale needs internet (TV, Home Phone or a drop permit cannot be imported on their own)',
-            'Skip this row, or add the internet product',
-          );
+  // 5. No internet left: imported anyway (Naimur, 2026-11-30), flagged so someone adds it if it was sold.
+  if (input.clientKnown && missingBase.length === 0 && !types.some((t) => input.isBase(t))) {
+    warnings.push(
+      rowIssue(
+        'product_types',
+        types.length > 0 ? 'no internet on this sale, only add-ons were imported' : 'no product on this sale could be imported',
+        'Add the internet product on the sale if it was sold',
+      ),
+    );
   }
 
-  return { types, keepProductName, clear, warnings, skip };
+  return { types, keepProductName, clear, warnings, skip: null };
+}
+
+/**
+ * Placeholders for the REQUIRED values a row is missing (2026-11-30, Naimur: "import it anyway, we'll fix it
+ * by hand"). The database needs a rep, a client, a sale date and a customer on every sale, so a missing one
+ * gets a clearly marked stand-in plus a warning, and is corrected on the sale later:
+ *  - rep    → the system UNASSIGNED rep (never paid, never ranked);
+ *  - client → the system UNASSIGNED client (no products, never billed);
+ *  - sale date → today, Winnipeg (the sale sits in the current pay period until corrected);
+ *  - customer → "(no name)".
+ */
+export interface PlaceholderInput {
+  clientKnown: boolean;
+  /** What the file said for the client / rep, for the message (null when the cell was blank). */
+  clientCell: string | null;
+  repKnown: boolean;
+  repCell: string | null;
+  /** Set when the rep cell matched several reps by name. */
+  repCandidates?: string | null;
+  saleDateOk: boolean;
+  /** The unreadable sale-date text, when there was one. */
+  saleDateCell: string | null;
+  hasCustomer: boolean;
+  today: string;
+  placeholderRepCode: string;
+  placeholderClientCode: string;
+}
+
+export interface PlaceholderResult {
+  /** Values to write into the row. */
+  set: Record<string, string>;
+  warnings: string[];
+}
+
+export function placeholdersFor(input: PlaceholderInput): PlaceholderResult {
+  const set: Record<string, string> = {};
+  const warnings: string[] = [];
+  if (!input.clientKnown) {
+    set.client_code = input.placeholderClientCode;
+    warnings.push(
+      rowIssue(
+        'client_code',
+        input.clientCell ? `${quote(input.clientCell)} was not found, so the sale was put under Unassigned client with no products` : 'missing, so the sale was put under Unassigned client with no products',
+        'Set the client and its products on the sale',
+      ),
+    );
+  }
+  if (!input.repKnown) {
+    set.rep_code = input.placeholderRepCode;
+    const what = input.repCandidates
+      ? `${quote(input.repCell)} matches more than one rep (${input.repCandidates})`
+      : input.repCell
+        ? `${quote(input.repCell)} was not found among active reps`
+        : 'missing';
+    warnings.push(rowIssue('rep_code', `${what}, so the sale was assigned to Unassigned`, 'Assign the right rep on the sale. Unassigned sales are not paid until then'));
+  }
+  if (!input.saleDateOk) {
+    set.sale_date = input.today;
+    warnings.push(
+      rowIssue(
+        'sale_date',
+        input.saleDateCell ? `${quote(input.saleDateCell)} could not be read, so today's date was used` : "missing, so today's date was used",
+        'Change it on the sale; it decides the pay period',
+      ),
+    );
+  }
+  if (!input.hasCustomer) {
+    set.customer_name = '(no name)';
+    warnings.push(rowIssue('customer_name', 'missing', 'Fill it in on the sale'));
+  }
+  return { set, warnings };
 }

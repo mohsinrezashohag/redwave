@@ -12,6 +12,7 @@
  * dashboards); the per-rep tally is a small reduce over that bounded set. A raw GROUP BY / materialized
  * view is the scale optimization (deferred, §12).
  */
+import { NOT_UNASSIGNED_REP } from '../../common/placeholders/placeholders';
 import { Injectable, Optional } from '@nestjs/common';
 import { AvatarService } from '../../common/avatar/avatar.service';
 import { Prisma, SaleStatus } from '@prisma/client';
@@ -59,6 +60,7 @@ export class LeaderboardService {
     const saleWhere: Prisma.SaleWhereInput = {
       status: { in: [...CONFIRMED, ...PENDING] },
       ...(window ? { sale_date: { gte: day(window.from), lte: day(window.to) } } : {}),
+      rep: NOT_UNASSIGNED_REP, // the system Unassigned rep is never ranked (2026-11-30)
     };
     const items = await this.prisma.saleItem.findMany({
       where: { product_type: 'internet', counts_toward_tally: true, sale: saleWhere },

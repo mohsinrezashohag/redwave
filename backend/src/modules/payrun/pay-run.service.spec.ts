@@ -159,6 +159,15 @@ describe('PayRunService.finalize — paid in full (no tiers, no 70/30 since 2026
     expect(tx.payPeriod.update).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'paid' } }));
   });
 
+  it('never pays the system Unassigned rep: the reps to pay leave it out (2026-11-30)', async () => {
+    const { service, prisma } = make();
+    await service.finalize('run-1', user);
+    const repQuery = (prisma.sale.findMany.mock.calls as Array<[{ where: Record<string, unknown>; distinct?: string[] }]>).find(
+      ([arg]) => arg.distinct?.includes('rep_id'),
+    );
+    expect(repQuery?.[0].where.rep).toEqual({ NOT: { rep_code: 'UNASSIGNED' } });
+  });
+
   it('is IDEMPOTENT — re-finalizing a finalized run is a no-op (no transaction)', async () => {
     const { service, prisma } = make({ runStatus: 'finalized' });
     await service.finalize('run-1', user);

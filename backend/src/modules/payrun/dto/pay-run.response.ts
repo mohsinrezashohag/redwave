@@ -176,6 +176,12 @@ export class PayRunResponse extends PayRunSummaryResponse {
       'Draft only: sales in this window an import left data empty on, not yet checked (2026-11-30). 0 once paid.',
   })
   sales_with_import_warnings!: number;
+
+  @ApiProperty({
+    description:
+      'Draft only: validated sales in this window on the system Unassigned rep (an import found no rep). They are not paid until a rep is assigned. 0 once paid, and 0 for a one-rep or roster-scoped report.',
+  })
+  sales_without_rep!: number;
 }
 
 /** The paginated commission-report history. */

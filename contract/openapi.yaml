@@ -4142,6 +4142,43 @@ paths:
       security: *a145
       summary: Mark an imported sale's missing data as checked (2026-11-30)
       tags: *a146
+  /v1/sales/{id}/complete-missing:
+    post:
+      description: Requires sales:edit. Sets the rep (only from the Unassigned rep),
+        the client with its products (only from the Unassigned client), the
+        products (only when the import left one off), the sale date (only when
+        it could not be read) or the customer (only when missing). Allowed while
+        entered/validated, even after the 5-day window. Re-mints the Sale ID on
+        a new client or date; removes the warnings it settles. Scoped + audited.
+      operationId: SalesController_completeMissing_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteSaleDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SaleResponse"
+        "400": *a139
+        "401": *a140
+        "403": *a141
+        "404": *a142
+        "409": *a143
+        "422": *a144
+      security: *a145
+      summary: Complete what an import left on a stand-in (2026-11-30)
+      tags: *a146
   /v1/sales/{id}/approve-duplicate:
     post:
       description: Requires sales:approve. A sale entered with the same client + MPU
@@ -12401,6 +12438,30 @@ components:
         - period_number
         - start_date
         - end_date
+    SaleMissingDetailsResponse:
+      type: object
+      properties:
+        rep:
+          type: boolean
+          description: On the system Unassigned rep.
+        client:
+          type: boolean
+          description: On the system Unassigned client.
+        products:
+          type: boolean
+          description: A product was left off (or the client is unassigned).
+        sale_date:
+          type: boolean
+          description: The sale date could not be read; today's date was used.
+        customer:
+          type: boolean
+          description: The customer name was missing.
+      required:
+        - rep
+        - client
+        - products
+        - sale_date
+        - customer
     SaleResponse:
       type: object
       properties:
@@ -12552,6 +12613,13 @@ components:
         has_pending_edit_request:
           type: boolean
           description: True when an edit request for this sale is waiting for a decision.
+        missing_details:
+          nullable: true
+          description: What an import left on a stand-in and may be completed (POST
+            …/complete-missing). null when nothing is.
+          type: object
+          allOf:
+            - $ref: "#/components/schemas/SaleMissingDetailsResponse"
       required:
         - id
         - sale_code
@@ -12831,6 +12899,34 @@ components:
           type: boolean
           description: "Optional: confirm (true) or clear (false) greenfield while
             validating."
+    CompleteSaleDto:
+      type: object
+      properties:
+        rep_id:
+          type: string
+          format: uuid
+          description: Only when the sale is on the Unassigned rep.
+        client_id:
+          type: string
+          format: uuid
+          description: Only when the sale is on the Unassigned client; send product_ids
+            with it.
+        product_ids:
+          description: The products of the sale (replaces its items). With a new client,
+            or when the import left a product off.
+          type: array
+          items:
+            type: string
+        sale_date:
+          type: string
+          example: 2026-11-24
+          description: Only when the import could not read the sale date.
+        customer_first_name:
+          type: string
+          example: Liam
+        customer_last_name:
+          type: string
+          example: Tremblay
     SaleEditDiffResponse:
       type: object
       properties:
@@ -14433,6 +14529,12 @@ components:
           type: number
           description: "Draft only: sales in this window an import left data empty on, not
             yet checked (2026-11-30). 0 once paid."
+        sales_without_rep:
+          type: number
+          description: "Draft only: validated sales in this window on the system
+            Unassigned rep (an import found no rep). They are not paid until a
+            rep is assigned. 0 once paid, and 0 for a one-rep or roster-scoped
+            report."
       required:
         - id
         - kind
@@ -14454,6 +14556,7 @@ components:
         - created_at
         - lines
         - sales_with_import_warnings
+        - sales_without_rep
     RunSaleItemResponse:
       type: object
       properties:

@@ -82,6 +82,24 @@ export class SaleItemResponse {
   estimated_rate?: string | null;
 }
 
+/** Which details of an imported sale sit on a stand-in (2026-11-30). — sales/sale-missing.logic */
+export class SaleMissingDetailsResponse {
+  @ApiProperty({ description: 'On the system Unassigned rep.' })
+  rep!: boolean;
+
+  @ApiProperty({ description: 'On the system Unassigned client.' })
+  client!: boolean;
+
+  @ApiProperty({ description: 'A product was left off (or the client is unassigned).' })
+  products!: boolean;
+
+  @ApiProperty({ description: "The sale date could not be read; today's date was used." })
+  sale_date!: boolean;
+
+  @ApiProperty({ description: 'The customer name was missing.' })
+  customer!: boolean;
+}
+
 export class SaleResponse {
   @ApiProperty()
   id!: string;
@@ -224,6 +242,13 @@ export class SaleResponse {
 
   @ApiPropertyOptional({ description: 'True when an edit request for this sale is waiting for a decision.' })
   has_pending_edit_request?: boolean;
+
+  @ApiPropertyOptional({
+    type: () => SaleMissingDetailsResponse,
+    nullable: true,
+    description: 'What an import left on a stand-in and may be completed (POST …/complete-missing). null when nothing is.',
+  })
+  missing_details?: SaleMissingDetailsResponse | null;
 }
 
 export class BulkValidateItemResponse {

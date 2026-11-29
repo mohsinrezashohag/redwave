@@ -316,6 +316,8 @@ export function classifyLiveSaleRow(
      * client + MPU is one household (§14 rule 8). null/absent = not a duplicate.
      */
     duplicateOf?: string | null;
+    /** Import every row (2026-11-30): a sale with no product left is imported with a warning. */
+    allowNoProducts?: boolean;
   },
 ): Classification {
   const client_code = str(mapped, 'client_code');
@@ -330,7 +332,7 @@ export function classifyLiveSaleRow(
 
   if (!client_code) return error(missingIssue('client_code', 'VF'));
   if (!rep_code) return error(missingIssue('rep_code', 'Redwave23'));
-  if (!rawTypes) return error(rowIssue('product_types', 'missing', 'Fill in product types (for example internet,tv), or mark the Internet / TV / Home Phone columns TRUE'));
+  if (!rawTypes && !ctx.allowNoProducts) return error(rowIssue('product_types', 'missing', 'Fill in product types (for example internet,tv), or mark the Internet / TV / Home Phone columns TRUE'));
   if (dateIssue(mapped, 'sale_date', true)) return error(dateIssue(mapped, 'sale_date', true)!);
   if (!customer_name) return error(rowIssue('customer_name', 'missing', 'Fill in the customer name, or the first and last name'));
   if (!LIVE_SALE_STATUSES.includes(status)) {

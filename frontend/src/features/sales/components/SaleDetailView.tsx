@@ -4,7 +4,7 @@
  * and the line items (product type + whether it is greenfield). The permitted actions are gated by `useCan`
  * AND the §16 lifecycle status — convenience only; the server is the real gate (CLAUDE §5). — SALE-004
  */
-import { Check, Pencil, Sprout, Trash2 } from 'lucide-react';
+import { Check, ClipboardCheck, Pencil, Sprout, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -24,6 +24,7 @@ import { DataState } from '../../../components/data/DataState';
 import { useClients, useSaleQuery } from '../api/useSales';
 import { useDeleteSale, useSetGreenfield, useValidateSale } from '../api/useSaleMutations';
 import { GreenfieldBadge } from './GreenfieldBadge';
+import { CompleteMissingModal } from './CompleteMissingModal';
 import { DuplicateBadge } from './DuplicateBadge';
 import { duplicateReasonText, isHeldDuplicate, useCanEditSale } from '../saleGates';
 import { useApproveDuplicate, useDismissImportWarnings } from '../api/useSaleEdits';
@@ -51,6 +52,7 @@ export function SaleDetailView({ id }: { id: string }) {
   const dismissWarnings = useDismissImportWarnings();
   const canEditSales = useCan('sales:edit');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [completing, setCompleting] = useState(false);
 
   const sale = query.data;
   const { canEdit, asRequest } = useCanEditSale(sale);
@@ -140,9 +142,13 @@ export function SaleDetailView({ id }: { id: string }) {
             </Banner>
           )}
 
-          {/* What the import left empty (2026-11-30): add it on the sale, or mark it as checked. */}
-          {sale.import_warnings.length > 0 && (
-            <Banner tone="warning" title="Missing from the import">
+          {/* What the import left empty (2026-11-30): add it on the sale, or mark it as checked. A sale still on the
+              Unassigned rep is never paid, so that case is shown as an error, not a note. */}
+          {(sale.import_warnings.length > 0 || sale.missing_details) && (
+            <Banner
+              tone={sale.missing_details?.rep ? 'danger' : 'warning'}
+              title={sale.missing_details?.rep ? 'No rep yet: this sale will not be paid' : 'Missing from the import'}
+            >
               <ul className={styles.warningList}>
                 {sale.import_warnings.map((w, i) => {
                   const { column, message } = splitIssue(w);
@@ -160,6 +166,11 @@ export function SaleDetailView({ id }: { id: string }) {
                 })}
               </ul>
               <div className={styles.warningActions}>
+                {canEditSales && sale.missing_details && (
+                  <Button variant="primary" size="sm" leftIcon={<ClipboardCheck size={14} />} onClick={() => setCompleting(true)}>
+                    Complete missing details
+                  </Button>
+                )}
                 {canEdit && (
                   <Button variant="secondary" size="sm" leftIcon={<Pencil size={14} />} onClick={() => navigate(`/sales/${sale.id}/edit`)}>
                     {asRequest ? 'Request edit' : 'Edit sale'}
@@ -173,6 +184,8 @@ export function SaleDetailView({ id }: { id: string }) {
               </div>
             </Banner>
           )}
+
+          {canEditSales && <CompleteMissingModal sale={sale} open={completing} onClose={() => setCompleting(false)} />}
 
           {sale.has_pending_edit_request && (
             <Banner tone="info" title="Edit requested">

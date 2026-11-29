@@ -8,7 +8,7 @@ import { useServerTable } from '../../../lib/query/useServerTable';
 import { api } from '../../../api/client';
 import { unwrap } from '../../../lib/query/unwrap';
 import { saleEditRequestKeys, salesKeys } from './keys';
-import type { Sale, SaleEditRequest, SaleEditRequestPage, SaleEditRequestStatus, UpdateSaleBody } from '../sales.types';
+import type { CompleteSaleBody, Sale, SaleEditRequest, SaleEditRequestPage, SaleEditRequestStatus, UpdateSaleBody } from '../sales.types';
 
 function useInvalidateSales() {
   const qc = useQueryClient();
@@ -42,6 +42,16 @@ export function useDismissImportWarnings() {
   return useMutation({
     mutationFn: (id: string) =>
       unwrap<Sale>(api.POST('/v1/sales/{id}/dismiss-import-warnings', { params: { path: { id } } })),
+    onSuccess: invalidate,
+  });
+}
+
+/** Complete what an import left on a stand-in (rep, client + products, date, customer). sales:edit. 2026-11-30 */
+export function useCompleteMissing() {
+  const invalidate = useInvalidateSales();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: CompleteSaleBody }) =>
+      unwrap<Sale>(api.POST('/v1/sales/{id}/complete-missing', { params: { path: { id } }, body })),
     onSuccess: invalidate,
   });
 }

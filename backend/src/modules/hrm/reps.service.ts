@@ -7,6 +7,7 @@
  * constraint as a backstop. Sensitive payment_details is redacted unless the caller holds hrm:edit
  * (HRM-008) and is kept out of audit payloads.
  */
+import { UNASSIGNED_REP_CODE } from '../../common/placeholders/placeholders';
 import {
   ConflictException,
   Injectable,
@@ -195,6 +196,7 @@ export class RepsService {
   async findAll(query: ListRepsQuery, user: AuthUser) {
     const where: Prisma.RepWhereInput = {
       ...repStatusWhere(query.status),
+      rep_code: { not: UNASSIGNED_REP_CODE }, // the system placeholder is no one to manage or pick (2026-11-30)
       ...(query.fieldManagerId ? { field_manager_id: query.fieldManagerId } : {}),
       ...(query.search
         ? {
