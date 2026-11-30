@@ -3,26 +3,28 @@
  * 2026-11-13, High): "billing is done offline; the app only needs to export the billing data, client-wise",
  * over a custom start and end date instead of a billing week.
  *
- * Pick a date range and one client (or all), press Show: the SERVER prices every billable sale in the range
+ * It opens on this year so far, all clients, and reloads on every change (pick a billing week to fill in its
+ * Mon–Sun, or type any dates; 2026-11-30). The SERVER prices every billable sale in the range
  * from client billing rates, exactly like a statement (#3: no commission figure anywhere), and returns one row
  * per sale. Nothing is numbered or stored. Export writes those same rows to CSV / Excel / PDF. A product with
  * no billing rate is listed in a banner and in the file's "Missing rate" column, never silently zero.
  * The UI computes no money (#1). `billing:export`; the server is the gate (§5). Tokens only.
  */
 import { useMemo, useState } from 'react';
+import { billLabel } from '../billing.logic';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { FileText, Search } from 'lucide-react';
-import { Banner, Button, Card, DatePicker, FormField, PageHeader, Select, TableEmpty } from '../../../components/ui';
+import { FileText } from 'lucide-react';
+import { Banner, Button, Card, DatePicker, FormField, PageHeader, Select, TableEmpty, TableError, TableSkeleton } from '../../../components/ui';
 import { ExportMenu } from '../../../components/data/ExportMenu';
 import { useCan } from '../../../auth/useCan';
-import { isForbidden, useApiErrorToast } from '../../../lib/api/apiError';
+import { isForbidden } from '../../../lib/api/apiError';
 import { money } from '../../../lib/format/money';
 import { displayDate, todayIso } from '../../../lib/format/date';
 import { exportFilename } from '../../../lib/export/exportFilename';
 import type { ExportColumn } from '../../../lib/export/exportRows';
 import { AccessDenied } from '../../dashboards/components/AccessDenied';
 import { useClients } from '../../clients/api/useClients';
-import { useBillingRangeExport } from '../api/useBillingMutations';
+import { useBillingPeriods, useBillingRange } from '../api/useBilling';
 import { StatementLinesTable } from '../components/StatementLinesTable';
 import type { BillingRangeClient, BillingRangeExport, BillingRangeLine } from '../billing.types';
 import styles from '../components/billing.module.css';
@@ -60,25 +62,55 @@ const EXPORT_COLUMNS: ExportColumn<ExportRow>[] = [
   { header: 'Missing rate', value: (r) => r.missing_rates.join(', ') },
 ];
 
-function firstOfMonth(iso: string): string {
-  return `${iso.slice(0, 8)}01`;
+const CUSTOM = '__custom__';
+
+/** The page opens on everything billed this year so far (2026-11-30: "show all of the data upfront"). */
+function firstOfYear(iso: string): string {
+  return `${iso.slice(0, 4)}-01-01`;
 }
 
 export default function BillingExportPage() {
   const canExport = useCan('billing:export');
   const canViewStatements = useCan('billing:view');
   const navigate = useNavigate();
-  const onError = useApiErrorToast();
   const today = todayIso();
-  const [from, setFrom] = useState(firstOfMonth(today));
+  const [from, setFrom] = useState(firstOfYear(today));
   const [to, setTo] = useState(today);
+  const [weekId, setWeekId] = useState<string>(CUSTOM);
   const [clientId, setClientId] = useState<string>(ALL);
-  const [result, setResult] = useState<BillingRangeExport | null>(null);
 
   const clientsQ = useClients('active', canExport);
-  const run = useBillingRangeExport();
+  const periodsQ = useBillingPeriods(canExport);
 
   const rangeProblem = !from || !to ? 'Choose a start and an end date.' : from > to ? 'The start date must be on or before the end date.' : null;
+  // The data loads by itself and follows every filter change: no Show button to press.
+  const run = useBillingRange(
+    canExport && !rangeProblem ? { date_from: from, date_to: to, ...(clientId !== ALL ? { client_id: clientId } : {}) } : null,
+  );
+  const result: BillingRangeExport | undefined = run.data;
+
+  // Billing weeks, newest first, up to the current one (a week picks its Mon–Sun as the range).
+  const weeks = useMemo(
+    () => (periodsQ.data ?? []).filter((p) => p.start_date.slice(0, 10) <= today).sort((a, b) => b.start_date.localeCompare(a.start_date)),
+    [periodsQ.data, today],
+  );
+  const onWeek = (id: string) => {
+    setWeekId(id);
+    const week = weeks.find((p) => p.id === id);
+    if (week) {
+      setFrom(week.start_date.slice(0, 10));
+      setTo(week.end_date.slice(0, 10));
+    }
+  };
+  // Typing dates by hand means a custom range again.
+  const onFrom = (v: string) => {
+    setFrom(v);
+    setWeekId(CUSTOM);
+  };
+  const onTo = (v: string) => {
+    setTo(v);
+    setWeekId(CUSTOM);
+  };
 
   const rows = useMemo<ExportRow[]>(
     () => (result ? result.clients.flatMap((c) => c.lines.map((l) => ({ ...l, client: c }))) : []),
@@ -91,14 +123,6 @@ export default function BillingExportPage() {
   if (!canExport || isForbidden(run.error)) {
     return <AccessDenied message="Exporting billing data requires the billing export permission." />;
   }
-
-  const onShow = () => {
-    if (rangeProblem) return;
-    run.mutate(
-      { date_from: from, date_to: to, ...(clientId !== ALL ? { client_id: clientId } : {}) },
-      { onSuccess: setResult, onError },
-    );
-  };
 
   return (
     <div className={styles.page}>
@@ -125,12 +149,22 @@ export default function BillingExportPage() {
       />
 
       <Card>
-        <div className={styles.controlsAction}>
+        <div className={styles.controls}>
+          <div className={styles.control}>
+            <FormField label="Billing week">
+              <Select
+                options={[{ value: CUSTOM, label: 'Custom dates' }, ...weeks.map((p) => ({ value: p.id, label: billLabel(p) }))]}
+                value={weekId}
+                onValueChange={onWeek}
+                aria-label="Billing week"
+              />
+            </FormField>
+          </div>
           <FormField label="From">
-            <DatePicker value={from} onChange={setFrom} max={to || undefined} invalid={!!rangeProblem && !!from} aria-label="From" />
+            <DatePicker value={from} onChange={onFrom} max={to || undefined} invalid={!!rangeProblem && !!from} aria-label="From" />
           </FormField>
           <FormField label="To">
-            <DatePicker value={to} onChange={setTo} min={from || undefined} invalid={!!rangeProblem && !!to} aria-label="To" />
+            <DatePicker value={to} onChange={onTo} min={from || undefined} invalid={!!rangeProblem && !!to} aria-label="To" />
           </FormField>
           <div className={styles.control}>
             <FormField label="Client">
@@ -142,17 +176,19 @@ export default function BillingExportPage() {
               />
             </FormField>
           </div>
-          <Button variant="primary" leftIcon={<Search size={16} />} loading={run.isPending} disabled={!!rangeProblem || run.isPending} onClick={onShow}>
-            Show
-          </Button>
         </div>
         {rangeProblem && <p className={styles.note}>{rangeProblem}</p>}
       </Card>
 
+      {run.isLoading && <TableSkeleton rows={6} />}
+      {run.isError && !isForbidden(run.error) && (
+        <TableError message="The billing data could not be loaded." onRetry={() => void run.refetch()} />
+      )}
+
       {result && unpricedCount > 0 && (
         <Banner tone="danger" title="Some products have no billing rate">
           They are in the export at 0.00 and named in the Missing rate column. Add the rate under{' '}
-          <Link to="/admin/clients">Clients &amp; Products</Link>, then press Show again.
+          <Link to="/admin/clients">Clients &amp; Products</Link>; this list updates when you come back.
           <ul className={styles.unpricedList}>
             {result.clients.flatMap((c) =>
               c.unpriced.map((u, i) => (
