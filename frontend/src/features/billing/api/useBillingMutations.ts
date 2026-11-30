@@ -10,8 +10,6 @@ import { api } from '../../../api/client';
 import { unwrap } from '../../../lib/query/unwrap';
 import { billingKeys } from './keys';
 import type {
-  BillingRangeExport,
-  BillingRangeExportBody,
   BulkStatementResult,
   ClientInvoice,
   ClientStatement,
@@ -61,10 +59,3 @@ export function useGenerateAllStatements() {
   });
 }
 
-/** Billing data for any date range, client-wise (billing:export). Read-only and audited; nothing is issued. */
-export function useBillingRangeExport() {
-  return useMutation({
-    mutationFn: (body: BillingRangeExportBody) =>
-      unwrap<BillingRangeExport>(api.POST('/v1/billing-exports', { body })),
-  });
-}
