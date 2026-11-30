@@ -7,12 +7,10 @@
  * `render` (no math here). Tokens only.
  */
 import type { ReactNode } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
 import {
   BulkActionBar,
   Banner,
   Checkbox,
-  IconButton,
   Table,
   TBody,
   TD,
@@ -22,6 +20,7 @@ import {
   TableSkeleton,
 } from '../ui';
 import { DataState } from './DataState';
+import { Pager } from './Pager';
 import { isForbidden } from '../../lib/api/apiError';
 import styles from './DataTable.module.css';
 
@@ -199,29 +198,8 @@ export function DataTable<Row, SortKey extends string = string>({
         </Table>
       </DataState>
 
-      {!isLoading && !isError && rows.length > 0 && pageCount > 1 && (
-        <div className={`${styles.pager} no-print`}>
-          <span className={styles.pageInfo}>
-            <strong className="mono">{total}</strong> rows · page <strong className="mono">{page}</strong> of{' '}
-            <strong className="mono">{pageCount}</strong>
-          </span>
-          <div className={styles.pageBtns}>
-            <IconButton
-              label="Previous page"
-              icon={<ChevronLeft size={16} />}
-              variant="outline"
-              disabled={page <= 1}
-              onClick={() => onPageChange(page - 1)}
-            />
-            <IconButton
-              label="Next page"
-              icon={<ChevronRight size={16} />}
-              variant="outline"
-              disabled={page >= pageCount}
-              onClick={() => onPageChange(page + 1)}
-            />
-          </div>
-        </div>
+      {!isLoading && !isError && rows.length > 0 && (
+        <Pager page={page} pageCount={pageCount} total={total} onPageChange={onPageChange} />
       )}
     </div>
   );

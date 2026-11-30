@@ -142,3 +142,120 @@
 .bulkFailure:first-of-type {
   border-top: none;
 }
+
+/* ── Billing screen table (2026-11-30): grouped by customer, sticky Agent / Total, one-line money. ── */
+.rangeTable {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.money {
+  white-space: nowrap;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+/* One line, cut with an ellipsis; the full address is in a tooltip. */
+.address {
+  display: inline-block;
+  max-width: 26ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.totalCell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  font-weight: var(--weight-semibold);
+}
+
+.missingIcon {
+  display: inline-flex;
+  color: var(--warning);
+}
+
+/* Agent stays on the left and Total on the right while the table scrolls sideways. Body cells carry the
+   row's own background so text never shows through; header cells keep the header background. */
+.stickyLeft,
+.stickyRight,
+.stickyLeftHead,
+.stickyRightHead {
+  position: sticky;
+}
+
+.stickyLeft,
+.stickyLeftHead {
+  left: 0;
+  border-right: 1px solid var(--border);
+}
+
+.stickyRight,
+.stickyRightHead {
+  right: 0;
+  border-left: 1px solid var(--border);
+}
+
+.stickyLeft,
+.stickyRight {
+  z-index: var(--z-sticky);
+  background-color: var(--surface-0);
+}
+
+.stickyLeftHead,
+.stickyRightHead {
+  z-index: calc(var(--z-sticky) + 1);
+}
+
+tr:nth-child(even) > .stickyLeft,
+tr:nth-child(even) > .stickyRight {
+  background-color: var(--surface-1);
+}
+
+tr:hover > .stickyLeft,
+tr:hover > .stickyRight {
+  background-color: var(--accent-50);
+}
+
+.groupRow > td {
+  font-weight: var(--weight-semibold);
+}
+
+.groupToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.groupToggle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.childCustomer {
+  padding-left: var(--space-5);
+  color: var(--text-secondary);
+}
+
+.cardSummary {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.unpricedToggle {
+  margin-top: var(--space-2);
+}
