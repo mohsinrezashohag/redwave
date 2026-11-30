@@ -81,7 +81,7 @@ export class MarginService {
     await this.audit.log({
       actorId: user.id,
       entityType: 'reports',
-      entityId: 'margin',
+      entityId: user.id, // a UUID column: the denied user, as the permission guard records (was the text 'margin', a 500)
       action: 'access_denied',
       after: { reason: 'per-sale margin is Super Admin only' },
     });
