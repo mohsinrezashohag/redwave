@@ -71,14 +71,14 @@ export default function BillingListPage() {
   return (
     <div className={styles.page}>
       <PageHeader
-        title="Billing & Statements"
-        subtitle="Generate and view what Redwave bills each program partner (CAD, no GST). Priced by the server from client billing rates. This screen computes nothing."
+        title="Statements"
+        subtitle="Numbered weekly statements, for when a client needs one. For billing by any date range, use Export billing data."
         actions={
           canCreate || canExport ? (
             <>
               {/* The billing data export (2026-11-30): billing is prepared offline from it, so it leads. */}
               {canExport && (
-                <Button variant="primary" leftIcon={<FileDown size={16} />} onClick={() => navigate('/billing/export')}>
+                <Button variant="primary" leftIcon={<FileDown size={16} />} onClick={() => navigate('/billing')}>
                   Export billing data
                 </Button>
               )}

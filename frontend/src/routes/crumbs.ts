@@ -64,8 +64,9 @@ export const CRUMBS: Record<string, CrumbMeta> = {
   '/my-pay-statements': { label: 'My pay statements', permission: 'pay_statements:view' },
   '/pay-runs/:id': { dynamic: 'payrun', parent: '/pay-runs' },
   '/billing': { label: 'Billing' },
-  '/billing/export': { label: 'Billing export', parent: '/billing', permission: 'billing:export' },
-  '/billing/statements/:id': { dynamic: 'statement', parent: '/billing' },
+  '/billing/export': { label: 'Billing', parent: '/billing' }, // old link, redirects to /billing
+  '/billing/statements': { label: 'Statements', parent: '/billing', permission: 'billing:view' },
+  '/billing/statements/:id': { dynamic: 'statement', parent: '/billing/statements' },
   '/billing/expense-documents': { label: 'Expense documents', parent: '/billing', permission: 'billing:view' },
   '/billing/expense-documents/:id': { dynamic: 'expenseDoc', parent: '/billing/expense-documents' },
 

@@ -47,7 +47,7 @@ export default function StatementDetailPage() {
     return <AccessDenied message="Viewing billing requires the billing view permission." />;
   }
   if (isNotFound(stmtQ.error)) {
-    return <RecordNotFound what="statement" backTo="/billing" backLabel="Back to billing" />;
+    return <RecordNotFound what="statement" backTo="/billing/statements" backLabel="Back to statements" />;
   }
   if (stmtQ.isLoading) {
     return (
@@ -95,7 +95,7 @@ export default function StatementDetailPage() {
         }
         actions={
           <>
-            <Button variant="tertiary" leftIcon={<ArrowLeft size={16} />} onClick={() => navigate('/billing')}>
+            <Button variant="tertiary" leftIcon={<ArrowLeft size={16} />} onClick={() => navigate('/billing/statements')}>
               Billing
             </Button>
             {canCreate && (

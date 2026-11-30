@@ -24,7 +24,7 @@ export function resolveNotificationLink(n: Pick<AppNotification, 'type' | 'relat
     case 'pay_runs':
       return id ? `/pay-runs/${id}` : '/pay-runs';
     case 'client_statements':
-      return id ? `/billing/statements/${id}` : '/billing';
+      return id ? `/billing/statements/${id}` : '/billing/statements';
     case 'import_batches':
       return id ? `/import/${id}` : '/import';
     case 'clawbacks':
