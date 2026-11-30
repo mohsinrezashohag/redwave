@@ -9,7 +9,7 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, FileDown, FileSpreadsheet, RefreshCw } from 'lucide-react';
-import { Badge, Button, Card, PageHeader, StatCard, TableError, TableSkeleton, useToast } from '../../../components/ui';
+import { Badge, Banner, Button, Card, PageHeader, StatCard, TableEmpty, TableError, TableSkeleton, useToast } from '../../../components/ui';
 import { useCan } from '../../../auth/useCan';
 import { isForbidden, useApiErrorToast, isNotFound } from '../../../lib/api/apiError';
 import { RecordNotFound } from '../../../components/data/RecordNotFound';
@@ -116,11 +116,9 @@ export default function StatementDetailPage() {
       />
 
       {statement.status === 'superseded' && (
-        <Card>
-          <p className="mono" style={{ color: 'var(--text-secondary)' }}>
-            This is a superseded version, kept for the audit trail. A newer statement has replaced it as the current one.
-          </p>
-        </Card>
+        <Banner tone="info" title="Superseded version">
+          Kept for the audit trail. A newer statement has replaced it as the current one.
+        </Banner>
       )}
 
       {statement.summary ? (
@@ -134,7 +132,7 @@ export default function StatementDetailPage() {
 
       <Card title="Statement (one row per sale)">
         {lines.length === 0 ? (
-          <p className="mono">This statement has no billable sales for the week.</p>
+          <TableEmpty message="This statement has no billable sales for the week." />
         ) : (
           <StatementLinesTable lines={lines} currency={statement.currency} />
         )}

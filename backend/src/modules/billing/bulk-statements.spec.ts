@@ -191,7 +191,7 @@ describe('StatementService.generateAllForPeriod', () => {
     const { service, prisma } = make({ clients: CLIENTS });
     await service.generateAllForPeriod('B1', 'admin-1');
     expect(prisma.client.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { is_active: true } }),
+      expect.objectContaining({ where: { is_active: true, client_code: { not: 'UNASSIGNED' } } }), // placeholder never billed
     );
   });
 
