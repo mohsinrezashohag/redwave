@@ -579,8 +579,12 @@ describe('exportRange: billing data for any date range, client-wise (2026-11-30)
 
   it('all clients: leaves out clients with no sales in the range, and never the Unassigned client', async () => {
     const h = withClients(make({ sales: [], rates: [] }), [VF]);
-    const out = await h.service.exportRange({ date_from: '2026-11-01', date_to: '2026-11-07' }, 'admin-1');
+    const actor = '7d0c1f7e-2b9a-4a51-9f0e-3c1b2a4d5e6f';
+    const out = await h.service.exportRange({ date_from: '2026-11-01', date_to: '2026-11-07' }, actor);
     expect(out.clients).toEqual([]);
+    // audit_log.entity_id is a UUID column: with no client, the exporting user is recorded (a text
+    // placeholder made every all-clients export fail with a 500 in production, 2026-11-30).
+    expect(h.audit.log).toHaveBeenCalledWith(expect.objectContaining({ entityId: actor }));
     expect((h.prisma.client as Record<string, jest.Mock>).findMany.mock.calls[0][0].where).toEqual({
       is_active: true,
       client_code: { not: 'UNASSIGNED' },

@@ -476,7 +476,9 @@ export class StatementService {
     await this.audit.log({
       actorId,
       entityType: 'billing',
-      entityId: dto.client_id ?? 'all-clients',
+      // audit_log.entity_id is a UUID column: the client, or (all clients) the exporting user, as the
+      // permission guard does. A text placeholder here failed every all-clients export with a 500.
+      entityId: dto.client_id ?? actorId,
       action: 'export',
       after: {
         kind: 'billing_range_export',
