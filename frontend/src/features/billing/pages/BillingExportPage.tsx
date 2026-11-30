@@ -1,5 +1,5 @@
 /**
- * BillingExportPage — /billing/export. The billing data export Redwave asked for (App Review Feedback,
+ * BillingExportPage — /billing (the Billing screen itself since 2026-11-30; /billing/export redirects here). The billing data export Redwave asked for (App Review Feedback,
  * 2026-11-13, High): "billing is done offline; the app only needs to export the billing data, client-wise",
  * over a custom start and end date instead of a billing week.
  *
@@ -10,8 +10,8 @@
  * The UI computes no money (#1). `billing:export`; the server is the gate (§5). Tokens only.
  */
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Search } from 'lucide-react';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { FileText, Search } from 'lucide-react';
 import { Banner, Button, Card, DatePicker, FormField, PageHeader, Select, TableEmpty } from '../../../components/ui';
 import { ExportMenu } from '../../../components/data/ExportMenu';
 import { useCan } from '../../../auth/useCan';
@@ -66,6 +66,8 @@ function firstOfMonth(iso: string): string {
 
 export default function BillingExportPage() {
   const canExport = useCan('billing:export');
+  const canViewStatements = useCan('billing:view');
+  const navigate = useNavigate();
   const onError = useApiErrorToast();
   const today = todayIso();
   const [from, setFrom] = useState(firstOfMonth(today));
@@ -84,6 +86,8 @@ export default function BillingExportPage() {
   );
   const unpricedCount = result ? result.clients.reduce((n, c) => n + c.unpriced.length, 0) : 0;
 
+  // Someone who may view statements but not export billing data lands on the statements list instead.
+  if (!canExport && canViewStatements) return <Navigate to="/billing/statements" replace />;
   if (!canExport || isForbidden(run.error)) {
     return <AccessDenied message="Exporting billing data requires the billing export permission." />;
   }
@@ -99,17 +103,24 @@ export default function BillingExportPage() {
   return (
     <div className={styles.page}>
       <PageHeader
-        title="Billing export"
+        title="Billing"
         subtitle="Billable sales whose sale date falls in the range (both dates included), client by client, priced from each client's billing rates. Export them to prepare billing offline. Nothing is issued or saved here."
         actions={
-          result && rows.length > 0 ? (
-            <ExportMenu<ExportRow>
-              filename={exportFilename({ source: 'billing', period: { from: result.date_from, to: result.date_to }, generatedOn: today })}
-              title={`Billing ${displayDate(result.date_from)} to ${displayDate(result.date_to)}`}
-              columns={EXPORT_COLUMNS}
-              getRows={() => rows}
-            />
-          ) : undefined
+          <>
+            {canViewStatements && (
+              <Button variant="secondary" leftIcon={<FileText size={16} />} onClick={() => navigate('/billing/statements')}>
+                Statements
+              </Button>
+            )}
+            {result && rows.length > 0 && (
+              <ExportMenu<ExportRow>
+                filename={exportFilename({ source: 'billing', period: { from: result.date_from, to: result.date_to }, generatedOn: today })}
+                title={`Billing ${displayDate(result.date_from)} to ${displayDate(result.date_to)}`}
+                columns={EXPORT_COLUMNS}
+                getRows={() => rows}
+              />
+            )}
+          </>
         }
       />
 

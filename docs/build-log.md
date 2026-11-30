@@ -3113,3 +3113,5 @@ Sixteen requests plus handwritten notes from the 2026-11-16 meeting, built by si
 **Verified LOCAL.** Backend 149 suites / 1414 tests (5 new for the export), typecheck, lint, build, contract export; frontend gen:api, build, lint, stylelint, 216 tests. Not seen in a browser.
 
 **Operator.** No migration, no seed change.
+
+**Follow-up (same day): the date range IS the Billing screen.** The review asked to *replace* the billing week selector with a start and end date, but the first cut put the range on a separate page and left `/billing` opening on the week picker. Now `/billing` is the date-range export (title "Billing"); issued weekly statements moved to `/billing/statements` (a "Statements" button on Billing; detail pages, the not-found link and statement notifications point there); `/billing/export` redirects to `/billing`. A user with `billing:view` but not `billing:export` lands on the statements list. Same day: Billing filters line up by label, empty states use the standard component, and Generate all skips the Unassigned import client.

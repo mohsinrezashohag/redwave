@@ -139,8 +139,11 @@ export const router = createBrowserRouter([
           { path: 'pay-runs/:id', element: lazyEl(<PayRunDetailPage />) },
           // Clawbacks + reconciliation are hidden by client decision (2026-11-16); the code and data are kept.
           { path: 'clawbacks/*', element: <Navigate to="/" replace /> },
-          { path: 'billing', element: lazyEl(<BillingListPage />) },
-          { path: 'billing/export', element: lazyEl(<BillingExportPage />) },
+          // Billing = the date-range export (App Review Feedback: replace the week selector with a start and
+          // end date). Issued weekly statements stay reachable under /billing/statements.
+          { path: 'billing', element: lazyEl(<BillingExportPage />) },
+          { path: 'billing/statements', element: lazyEl(<BillingListPage />) },
+          { path: 'billing/export', element: <Navigate to="/billing" replace /> },
           { path: 'billing/statements/:id', element: lazyEl(<StatementDetailPage />) },
           { path: 'billing/expense-documents', element: lazyEl(<ExpenseDocsListPage />) },
           { path: 'billing/expense-documents/:id', element: lazyEl(<ExpenseDocDetailPage />) },
