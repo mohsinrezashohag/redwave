@@ -642,7 +642,7 @@ export class StatementService {
     }
 
     const clients = await this.prisma.client.findMany({
-      where: { is_active: true },
+      where: { is_active: true, client_code: { not: UNASSIGNED_CLIENT_CODE } }, // the import placeholder is never billed
       select: { id: true, client_code: true, name: true },
       orderBy: { client_code: 'asc' },
     });

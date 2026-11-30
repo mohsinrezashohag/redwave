@@ -100,7 +100,7 @@ export default function BillingExportPage() {
     <div className={styles.page}>
       <PageHeader
         title="Billing export"
-        subtitle="Billable sales for any date range, client by client, priced from each client's billing rates. Export them to prepare billing offline. Nothing is issued or saved here."
+        subtitle="Billable sales whose sale date falls in the range (both dates included), client by client, priced from each client's billing rates. Export them to prepare billing offline. Nothing is issued or saved here."
         actions={
           result && rows.length > 0 ? (
             <ExportMenu<ExportRow>
@@ -114,8 +114,8 @@ export default function BillingExportPage() {
       />
 
       <Card>
-        <div className={styles.controls}>
-          <FormField label="From" help="Sale date, inclusive.">
+        <div className={styles.controlsAction}>
+          <FormField label="From">
             <DatePicker value={from} onChange={setFrom} max={to || undefined} invalid={!!rangeProblem && !!from} aria-label="From" />
           </FormField>
           <FormField label="To">

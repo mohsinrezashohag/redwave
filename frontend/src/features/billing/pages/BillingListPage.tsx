@@ -7,7 +7,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Download, FileDown, FileText, Layers } from 'lucide-react';
-import { Badge, Button, IconButton, PageHeader, useToast } from '../../../components/ui';
+import { Badge, Button, IconButton, PageHeader, TableEmpty, useToast } from '../../../components/ui';
 import { DataTable, type DataColumn } from '../../../components/data/DataTable';
 import { useCan } from '../../../auth/useCan';
 import { isForbidden, useApiErrorToast } from '../../../lib/api/apiError';
@@ -128,7 +128,7 @@ export default function BillingListPage() {
         isError={q.isError}
         error={q.error}
         onRetry={() => q.refetch()}
-        emptyNode={<p className="mono">No statements generated for this filter.</p>}
+        emptyNode={<TableEmpty message="No statements generated for this filter. Use Export billing data for any date range." />}
         aria-label="Statements"
       />
 

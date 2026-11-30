@@ -6,7 +6,16 @@
   gap: var(--space-5);
 }
 
+/* Filter fields line up by their LABELS, so a help line under one field never pushes the row out of line. */
 .controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: flex-start;
+}
+
+/* A filter row that ends in a button (no label): line up on the bottom edge instead. */
+.controlsAction {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4);
