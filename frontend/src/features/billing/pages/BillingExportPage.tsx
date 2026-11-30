@@ -25,7 +25,8 @@ import type { ExportColumn } from '../../../lib/export/exportRows';
 import { AccessDenied } from '../../dashboards/components/AccessDenied';
 import { useClients } from '../../clients/api/useClients';
 import { useBillingPeriods, useBillingRange } from '../api/useBilling';
-import { StatementLinesTable } from '../components/StatementLinesTable';
+import { BillingRangeTable } from '../components/BillingRangeTable';
+import { summariseUnpriced } from '../billingRange.logic';
 import type { BillingRangeClient, BillingRangeExport, BillingRangeLine } from '../billing.types';
 import styles from '../components/billing.module.css';
 
@@ -117,6 +118,8 @@ export default function BillingExportPage() {
     [result],
   );
   const unpricedCount = result ? result.clients.reduce((n, c) => n + c.unpriced.length, 0) : 0;
+  const unpriced = useMemo(() => (result ? summariseUnpriced(result.clients) : []), [result]);
+  const [showUnpriced, setShowUnpriced] = useState(false);
 
   // Someone who may view statements but not export billing data lands on the statements list instead.
   if (!canExport && canViewStatements) return <Navigate to="/billing/statements" replace />;
@@ -185,19 +188,29 @@ export default function BillingExportPage() {
         <TableError message="The billing data could not be loaded." onRetry={() => void run.refetch()} />
       )}
 
+      {/* Collapsed by default (2026-11-30): one line per client + product, not one per sale. */}
       {result && unpricedCount > 0 && (
-        <Banner tone="danger" title="Some products have no billing rate">
-          They are in the export at 0.00 and named in the Missing rate column. Add the rate under{' '}
+        <Banner
+          tone="danger"
+          title={`${unpriced.length} ${unpriced.length === 1 ? 'product has' : 'products have'} no billing rate (${unpricedCount} ${unpricedCount === 1 ? 'sale' : 'sales'})`}
+        >
+          They show as $0.00 here and are named in the export's Missing rate column. Add the rate under{' '}
           <Link to="/admin/clients">Clients &amp; Products</Link>; this list updates when you come back.
-          <ul className={styles.unpricedList}>
-            {result.clients.flatMap((c) =>
-              c.unpriced.map((u, i) => (
-                <li key={`${c.client_id}-${u.product_id}-${i}`}>
-                  {c.client_code}: <code>{u.product_name}</code> on {displayDate(u.sale_date)}
+          <div className={styles.unpricedToggle}>
+            <Button variant="tertiary" size="sm" aria-expanded={showUnpriced} onClick={() => setShowUnpriced((v) => !v)}>
+              {showUnpriced ? 'Hide details' : 'Show details'}
+            </Button>
+          </div>
+          {showUnpriced && (
+            <ul className={styles.unpricedList}>
+              {unpriced.map((u) => (
+                <li key={`${u.client_code}-${u.product_name}`}>
+                  {u.client_code}: <code>{u.product_name}</code>, {u.sales} {u.sales === 1 ? 'sale' : 'sales'} (
+                  {u.first_date === u.last_date ? displayDate(u.first_date) : `${displayDate(u.first_date)} to ${displayDate(u.last_date)}`})
                 </li>
-              )),
-            )}
-          </ul>
+              ))}
+            </ul>
+          )}
         </Banner>
       )}
 
@@ -210,12 +223,15 @@ export default function BillingExportPage() {
           <Card
             key={c.client_id}
             title={`${c.client_name} (${c.client_code})`}
+            actions={
+              <span className={styles.cardSummary}>
+                {c.line_count} {c.line_count === 1 ? 'sale' : 'sales'} · Total{' '}
+                <strong className="mono">{money(c.total_amount, c.currency)}</strong>
+              </span>
+            }
           >
-            <p className={styles.note}>
-              {c.line_count} {c.line_count === 1 ? 'sale' : 'sales'} · Total <span className="mono">{money(c.total_amount, c.currency)}</span>
-            </p>
             {c.lines.length > 0 ? (
-              <StatementLinesTable lines={c.lines} currency={c.currency} />
+              <BillingRangeTable lines={c.lines} currency={c.currency} />
             ) : (
               <TableEmpty message="No billable sales for this client in the range." />
             )}
