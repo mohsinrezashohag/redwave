@@ -40,6 +40,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthUser } from '../../common/rbac/auth-user.type';
 import { UploadedFile as UploadedFileShape } from '../../common/storage/storage.service';
 import { ImportService } from './import.service';
+import { IMPORT_FILE_MESSAGE, ImportFileValidator } from './import-file.validator';
 import { CreateImportDto } from './dto/create-import.dto';
 import { ReconcileDto } from './dto/reconcile.dto';
 import { RemapDto } from './dto/remap.dto';
@@ -85,13 +86,12 @@ export class ImportController {
   create(
     @Body() dto: CreateImportDto,
     @UploadedFile(
-      new ParseFilePipeBuilder()
-        .addFileTypeValidator({ fileType: /(\.(xlsx|xls|csv|tsv|txt)$|spreadsheet|excel|csv|text\/plain)/i })
-        .build({
-          fileIsRequired: true,
-          errorHttpStatusCode: HttpStatus.UNPROCESSABLE_ENTITY,
-          exceptionFactory: () => new UnprocessableEntityException('an Excel (.xlsx/.xls) or CSV/TSV file is required'),
-        }),
+      // By extension, not magic number: a CSV has none, so Nest's FileTypeValidator refused every CSV.
+      new ParseFilePipeBuilder().addValidator(new ImportFileValidator()).build({
+        fileIsRequired: true,
+        errorHttpStatusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+        exceptionFactory: () => new UnprocessableEntityException(IMPORT_FILE_MESSAGE),
+      }),
     )
     file: UploadedFileShape,
     @CurrentUser() user: AuthUser,
@@ -128,13 +128,12 @@ export class ImportController {
   preview(
     @Body() dto: CreateImportDto,
     @UploadedFile(
-      new ParseFilePipeBuilder()
-        .addFileTypeValidator({ fileType: /(\.(xlsx|xls|csv|tsv|txt)$|spreadsheet|excel|csv|text\/plain)/i })
-        .build({
-          fileIsRequired: true,
-          errorHttpStatusCode: HttpStatus.UNPROCESSABLE_ENTITY,
-          exceptionFactory: () => new UnprocessableEntityException('an Excel (.xlsx/.xls) or CSV/TSV file is required'),
-        }),
+      // By extension, not magic number: a CSV has none, so Nest's FileTypeValidator refused every CSV.
+      new ParseFilePipeBuilder().addValidator(new ImportFileValidator()).build({
+        fileIsRequired: true,
+        errorHttpStatusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+        exceptionFactory: () => new UnprocessableEntityException(IMPORT_FILE_MESSAGE),
+      }),
     )
     file: UploadedFileShape,
   ) {
