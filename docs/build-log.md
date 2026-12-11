@@ -3119,3 +3119,22 @@ Sixteen requests plus handwritten notes from the 2026-11-16 meeting, built by si
 **Follow-up: week option kept, data shown upfront.** Redwave asked to keep the week option and to see the data without pressing anything. The Billing screen now opens on this year so far, all clients, and loads by itself (a query keyed on the filters, kept 5 minutes, no refetch on focus since each load is audited). A **Billing week** picker (newest first, up to the current week) fills in that week's Mon–Sun; typing dates switches it back to "Custom dates". The Show button is gone.
 
 **Follow-up: a readable Billing table.** With real data (VF: 1,129 sales) the reused statement table was unreadable. The Billing screen now uses its own `BillingRangeTable` (issued statements keep the workbook layout): a customer with several sales is one collapsible row with a count and a cents-exact subtotal (pure `billingRange.logic#groupByCustomer`, case/space-folded names); Internet / TV / Home phone each show the amount when sold ($0.00 kept) or "—", replacing a flag column plus a price column; Channel dropped (the card names the client); the address is one truncated line with a tooltip; money right-aligned and never wrapping (`USD 60.00`); Agent and Total sticky while scrolling sideways; a warning icon on the Total names products with no rate; 25 customers per page. The pager moved out of `DataTable` into the shared `components/data/Pager`. The missing-rate banner is collapsed by default and lists one line per client + product with a sale count and date span (`summariseUnpriced`). The export file is unchanged (one flat row per sale).
+
+## Import upload and commit hardening; audit ids (no migration)
+
+**Why.** Two production failures in a row (2026-12-11/12). A correct VF bill CSV was refused with "an Excel (.xlsx/.xls) or CSV/TSV file is required", and a 63-rep master import failed at commit with "An unexpected error occurred".
+
+**Causes.**
+- **CSV refused:** `@nestjs/common` 11.1's `FileTypeValidator` identifies a file by its magic number and ignores its name. CSV/TSV are plain text with no magic number, so every CSV was refused. Reproduced with the installed version: CSV and TSV rejected, XLSX accepted.
+- **Reps commit:** `reps.rep_code` and `reps.external_code` are both UNIQUE, but the reps classifier only checked the rep code against the database. A repeated rep code or partner code in the file, or a partner code an existing rep already holds, passed the review and was refused by Postgres mid-commit. The Prisma error became a masked 500 with no row named, and the batch rolled back.
+- **Audit ids:** `audit_log.entity_id` is a UUID column. Product-type create/edit (the type key) and period-calendar generation (a period number) passed text, so the request failed AFTER the change was saved. Same bug class as the billing all-clients export and the margin denial fixed earlier.
+
+**What changed.**
+- `import/import-file.validator.ts` replaces the magic-number check on both import uploads: a known extension (`xlsx|xls|csv|tsv|txt`), or a spreadsheet/text mimetype when the name has no extension. Same rule the parser uses to pick CSV vs Excel. Other uploads (PDF/images) keep Nest's check, which works for binary formats.
+- `classifyReps` finds every reps collision before commit, case-insensitively and across the file: rep code repeated in the file, rep code already someone's partner code, partner code repeated in the file, partner code already used by another rep. Each is a standard row message naming the other rep.
+- `import/commit-error.logic#rowCommitError` wraps every commit handler call (full commit and "Fix and import"): a database refusal (P2002 unique, P2003 reference, P2000 too long, P2020 too large, P2006/P2007 format) becomes a 422 `Row N: <Column>: <problem>. <fix>.`. Domain and client errors gain the row prefix. Any other error stays a masked 500 (arch §11). The batch still rolls back whole (#8).
+- `AuditService.log` (via the pure `auditRow`) files a non-UUID entity id under the actor and keeps the key as `after_json.entity_key`, so no caller can fail a request this way again.
+
+**Verified LOCAL.** Import + audit suites (304 tests, new: validator 16, reps collisions, commit refusal message, rowCommitError, auditRow), then the full backend gate.
+
+**Operator.** No migration, no seed. The rep import that failed can be committed again after deploy; if it has a repeated or taken code, the review now shows which row and which rep.

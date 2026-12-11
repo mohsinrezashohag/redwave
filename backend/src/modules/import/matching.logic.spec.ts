@@ -67,6 +67,25 @@ describe('classifyClientRow / classifyProductRow / classifyRepRow', () => {
     expect(classifyRepRow(row, { codeExists: false }).match_status).toBe('matched');
     expect(classifyRepRow(row, { codeExists: true }).match_status).toBe('error'); // reuse rejected
   });
+
+  // Every collision the reps table refuses at commit is a row message before commit (2026-12-12: a 63-rep
+  // file failed whole with "An unexpected error occurred").
+  it('rep: a repeated or taken code or partner code is a row error naming the other rep', () => {
+    const row = { rep_code: 'RW900', full_name: 'Shadman Absar', hire_date: '2026-01-01', external_code: 'REDWAVE90' };
+    expect(classifyRepRow(row, { codeExists: false, codeRepeatedInFile: true }).issue).toBe(
+      'Rep: "RW900" appears on more than one row of this file. Keep one row per rep, or give each rep its own code.',
+    );
+    expect(classifyRepRow(row, { codeExists: false, partnerCodeTakenBy: 'Asif Khan (RW034)' }).issue).toBe(
+      'Partner code: "REDWAVE90" is already used by Asif Khan (RW034). Leave the partner code empty, or fix it.',
+    );
+    expect(classifyRepRow(row, { codeExists: false, partnerCodeRepeatedInFile: true }).match_status).toBe('error');
+    expect(classifyRepRow(row, { codeExists: false, codeIsPartnerCodeOf: 'Asif Khan (RW034)' }).issue).toMatch(
+      /^Rep: "RW900" is already the partner code of Asif Khan \(RW034\)/,
+    );
+    // No partner code on the row: the partner checks never fire.
+    const plain = { rep_code: 'RW901', full_name: 'New Rep', hire_date: '2026-01-01' };
+    expect(classifyRepRow(plain, { codeExists: false, partnerCodeTakenBy: 'X', partnerCodeRepeatedInFile: true }).match_status).toBe('matched');
+  });
 });
 
 describe('classifyHistoricalSaleRow (reference-only)', () => {
