@@ -209,16 +209,27 @@ export const KIND_TO_TEMPLATE: Record<string, string> = {
 
 export const templateForKind = (kind: string): TemplateDef | undefined => TEMPLATES.find((t) => t.id === KIND_TO_TEMPLATE[kind]);
 
-/** Download a template as Excel or CSV: header row (labels) + two example rows. */
-export function downloadTemplate(def: TemplateDef, format: 'xlsx' | 'csv'): void {
-  const rows = [
+/**
+ * The data rows of a template: two worked examples, or none. An EMPTY template (2026-12-12) is just the
+ * header row with the exact column names, ready to fill in; it is what the upload step offers.
+ */
+export function templateRows(def: TemplateDef, empty: boolean): Record<string, string>[] {
+  if (empty) return [];
+  return [
     Object.fromEntries(def.fields.map((fld) => [fld.field, fld.example])),
     Object.fromEntries(def.fields.map((fld) => [fld.field, fld.example2])),
   ];
+}
+
+/** The columns a file of this type must have, by the label the template prints. */
+export const requiredColumns = (def: TemplateDef): string[] => def.fields.filter((f) => f.required).map((f) => f.label);
+
+/** Download a template as Excel or CSV: the header row (labels), plus two example rows unless `empty`. */
+export function downloadTemplate(def: TemplateDef, format: 'xlsx' | 'csv', opts: { empty?: boolean } = {}): void {
   void exportRows({
     format,
-    filename: exportFilename({ source: `import-${def.id}-template`, generatedOn: todayIso() }),
+    filename: exportFilename({ source: `import-${def.id}-template${opts.empty ? '-empty' : ''}`, generatedOn: todayIso() }),
     columns: def.fields.map((fld) => ({ header: fld.label, value: (r: Record<string, string>) => r[fld.field] ?? '' })),
-    rows,
+    rows: templateRows(def, !!opts.empty),
   });
 }
