@@ -13,6 +13,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -68,7 +69,8 @@ import { applyBillingRate } from './handlers/billing-rate.handler';
 import { applyKmRate } from './handlers/km-rate.handler';
 import { applyCommissionFlatRate } from './handlers/commission-config.handler';
 import { applyClient, applyHistoricalSale, applyProduct, applyRep } from './handlers/master.handlers';
-import { rowCommitError } from './commit-error.logic';
+import { randomUUID } from 'crypto';
+import { rowCommitError, RowCommitFailure, toRowFailure } from './commit-error.logic';
 import { splitServiceAddress } from './address.logic';
 import { foldName } from './product-name.logic';
 import { IMPORT_WARNINGS_KEY, placeholdersFor, salvageLiveRow } from './salvage.logic';
@@ -190,6 +192,8 @@ const PREVIEW_SAMPLE_ROWS = 10;
 
 @Injectable()
 export class ImportService {
+  private readonly logger = new Logger(ImportService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -615,11 +619,27 @@ export class ImportService {
         `Nothing in this file can be imported: all ${plan.skip.length} row(s) are missing something required. The reason is shown on each row, and the error report lists them.`,
       );
     }
+    // RE-CHECK before writing (2026-12-12). A batch may have been staged before a rule existed, or the data
+    // changed since (a rep code taken meanwhile): its rows still say "ready". Every row about to be applied is
+    // judged again against TODAY's data; a row that would now fail is marked skipped WITH its reason, nothing is
+    // written, and the answer lists those rows. The next commit then imports the rest.
+    const stale = await this.recheckBeforeCommit(kind, batch, plan.apply);
+    if (stale.length > 0) {
+      await this.prisma.$transaction(async (tx) => {
+        for (const s of stale) {
+          await tx.importRow.update({ where: { id: s.id }, data: { match_status: 'error', issue: s.issue } });
+        }
+        await this.recountBatch(tx, id);
+      });
+      throw this.rowsRefused(stale, plan.apply.length + plan.held.length - stale.length);
+    }
+
     const applicable = new Set([...plan.apply, ...plan.held]);
     const skipped = new Set(plan.skip);
     const commitCtx = await this.buildCommitContext(kind, batch.create_missing);
 
     // ATOMIC: every applicable row in ONE transaction; any throw rolls the entire batch back (#8).
+    try {
     await this.prisma.$transaction(
       async (tx) => {
         for (const row of batch.import_rows) {
@@ -633,9 +653,9 @@ export class ImportService {
           const mapped = row.mapped_data as RawRow;
           const entityId = await this.applyRow(tx, kind, row.matched_entity_id, mapped, user, id, commitCtx).catch(
             (err: unknown) => {
-              // A database refusal names its row and column instead of "An unexpected error occurred". The
-              // batch still rolls back whole (#8). — commit-error.logic
-              throw rowCommitError(row.row_number, err);
+              // ANY failure is pinned to its row (a known refusal keeps its reason; anything else gets a support
+              // reference). The batch still rolls back whole (#8). — commit-error.logic
+              throw toRowFailure(row.id, row.row_number, err, randomUUID());
             },
           );
           const held = plan.held.includes(row.id);
@@ -653,6 +673,20 @@ export class ImportService {
       },
       { timeout: 120_000 }, // §14 rule 11: a per-row loop needs an explicit timeout
     );
+    } catch (err) {
+      if (!(err instanceof RowCommitFailure)) throw err;
+      // The transaction rolled back. Save the reason ON the row (outside it) so the table shows exactly which
+      // row and why, and the next commit skips it and imports the others.
+      this.logger.error(`import ${id} row ${err.rowNumber} refused at commit: ${err.reason}`, (err.cause as Error)?.stack);
+      await this.prisma.$transaction(async (tx) => {
+        await tx.importRow.update({ where: { id: err.rowId }, data: { match_status: 'error', issue: err.reason } });
+        await this.recountBatch(tx, id);
+      });
+      throw this.rowsRefused(
+        [{ row_number: err.rowNumber, issue: err.reason }],
+        plan.apply.length + plan.held.length - 1,
+      );
+    }
 
     const committed = await this.findOne(id);
     await this.audit.log({
@@ -685,6 +719,47 @@ export class ImportService {
       );
     }
     return committed;
+  }
+
+  /**
+   * The rows about to be applied, judged again against today's data with the SAME classifier as staging
+   * (2026-12-12). Returns those that would now fail, with the reason. Live sales and client-report validation
+   * are left out: their staging already writes placeholders / matches that a second pass would repeat, and
+   * their commit handlers carry their own row-level checks.
+   */
+  private async recheckBeforeCommit(
+    kind: Kind,
+    batch: { client_id: string | null; create_missing: boolean; import_rows: { id: string; row_number: number; mapped_data: unknown }[] },
+    applyIds: string[],
+  ): Promise<{ id: string; row_number: number; issue: string }[]> {
+    if (kind === 'bulk_sales' || kind === 'bulk_validation') return [];
+    const ids = new Set(applyIds);
+    const rows = batch.import_rows.filter((r) => ids.has(r.id));
+    if (rows.length === 0) return [];
+    // Copies: the classifier normalises values in place, and the stored rows must not change unless they fail.
+    const mapped = rows.map((r) => ({ ...((r.mapped_data ?? {}) as RawRow) }));
+    const results = await this.classifyAll(kind, mapped, batch.client_id, batch.create_missing);
+    return rows.flatMap((r, i) =>
+      results[i] && results[i].match_status !== 'matched'
+        ? [{ id: r.id, row_number: r.row_number, issue: results[i].issue ?? 'This row can no longer be imported.' }]
+        : [],
+    );
+  }
+
+  /**
+   * The 422 for rows that stopped a commit: every row with its reason (in `details.rows`, for the commit
+   * window), and what happens next. Nothing was written; those rows are now marked skipped with the reason.
+   */
+  private rowsRefused(rows: { row_number: number; issue: string }[], remaining: number): UnprocessableEntityException {
+    const n = rows.length;
+    return new UnprocessableEntityException({
+      message:
+        `Nothing was imported: ${n} row${n === 1 ? '' : 's'} can't be imported as ${n === 1 ? 'it is' : 'they are'}. ` +
+        `${n === 1 ? 'It is' : 'They are'} now marked as skipped, with the reason on the row. ` +
+        `Fix ${n === 1 ? 'it' : 'them'} with Edit, or commit again to import the other ${remaining} row${remaining === 1 ? '' : 's'} without ${n === 1 ? 'it' : 'them'}.`,
+      rows: rows.map((r) => ({ row_number: r.row_number, issue: r.issue })),
+      remaining,
+    });
   }
 
   /** Dispatch one matched row to its commit handler. */

@@ -27,6 +27,42 @@ function columns(meta: Record<string, unknown> | undefined): string[] {
 
 const label = (cols: string[]): string => (cols.length ? cols.map(fieldLabel).join(' + ') : 'A value');
 
+/**
+ * One row that stopped a commit (2026-12-12). The commit catches it OUTSIDE the rolled-back transaction, saves
+ * the reason on that row (match_status=error) so the next commit skips it and imports the rest, and answers
+ * with a 422 that lists the row. `reason` is the plain text, without the "Row N:" prefix.
+ */
+export class RowCommitFailure extends Error {
+  constructor(
+    readonly rowId: string,
+    readonly rowNumber: number,
+    readonly reason: string,
+    readonly cause?: unknown,
+  ) {
+    super(`Row ${rowNumber}: ${reason}`);
+    this.name = 'RowCommitFailure';
+  }
+}
+
+/**
+ * Pin ANY error from a commit handler to its row. A known refusal keeps its specific reason; an error nobody
+ * anticipated still names the row and a support reference instead of a bare masked 500, and the real error is
+ * handed back as `cause` for the server log (never shown to the user, arch §11).
+ */
+export function toRowFailure(rowId: string, rowNumber: number, err: unknown, reference: string): RowCommitFailure {
+  const known = rowCommitError(rowNumber, err);
+  if (known !== err || err instanceof HttpException || err instanceof DomainError) {
+    const message = (known as Error).message;
+    return new RowCommitFailure(rowId, rowNumber, message.replace(/^Row \d+: /, ''), err);
+  }
+  return new RowCommitFailure(
+    rowId,
+    rowNumber,
+    `This row could not be saved because of an unexpected problem (reference ${reference}). Skip this row and commit again to import the others, or send the reference to support.`,
+    err,
+  );
+}
+
 export function rowCommitError(rowNumber: number, err: unknown): unknown {
   const prefix = `Row ${rowNumber}: `;
   if (err instanceof Prisma.PrismaClientKnownRequestError) {

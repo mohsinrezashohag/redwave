@@ -17,6 +17,33 @@ import styles from './import.module.css';
 import type { ImportFileSummary, KindDef } from '../import.types';
 
 function FailureBanner({ failure }: { failure: CommitFailure }) {
+  if (failure.kind === 'rows') {
+    const n = failure.rows.length;
+    const rest = failure.remaining ?? 0;
+    return (
+      <Banner tone="danger" title={`Nothing was imported: ${n} row${n === 1 ? '' : 's'} can't be imported as ${n === 1 ? 'it is' : 'they are'}`}>
+        <ul className={styles.failureRows}>
+          {failure.rows.map((r) => (
+            <li key={r.row_number}>
+              <strong>Row {r.row_number}</strong>: <IssueText text={r.issue} />
+            </li>
+          ))}
+        </ul>
+        <ol className={styles.failureSteps}>
+          <li>
+            {n === 1 ? 'This row is' : 'These rows are'} now marked <strong>Skipped</strong> in the rows table, with the reason on {n === 1 ? 'it' : 'each'}.
+          </li>
+          <li>
+            To import {n === 1 ? 'it' : 'them'} too, close this window and use <strong>Edit</strong> on {n === 1 ? 'the row' : 'each row'} to fix what the reason says.
+          </li>
+          <li>
+            Or commit again now: the other <strong>{rest}</strong> row{rest === 1 ? '' : 's'} {rest === 1 ? 'is' : 'are'} imported and{' '}
+            {n === 1 ? 'this one stays' : 'these stay'} skipped. Nothing was applied yet, so nothing is created twice.
+          </li>
+        </ol>
+      </Banner>
+    );
+  }
   if (failure.kind === 'server') {
     return (
       <Banner tone="danger" title="Nothing was imported">
@@ -83,7 +110,13 @@ export function CommitConfirmModal({ batchId, kind, counts, open, onClose }: { b
       open={open}
       onOpenChange={(o) => !o && !commit.isPending && onClose()}
       title="Commit import"
-      confirmLabel={failure ? 'Try again' : 'Commit import'}
+      confirmLabel={
+        failure?.kind === 'rows' && (failure.remaining ?? 0) > 0
+          ? `Import the other ${failure.remaining} row${failure.remaining === 1 ? '' : 's'}`
+          : failure
+            ? 'Try again'
+            : 'Commit import'
+      }
       requireTyped="COMMIT"
       loading={commit.isPending}
       onConfirm={onConfirm}
