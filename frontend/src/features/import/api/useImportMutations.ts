@@ -91,7 +91,9 @@ export function useCommit() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => unwrap<ImportBatch>(api.POST('/v1/imports/{id}/commit', { params: { path: { id } } })),
-    onSuccess: () => qc.invalidateQueries({ queryKey: importKeys.all }),
+    // Also after a refusal: the server marks the refused rows skipped with their reason (2026-12-12), and the
+    // rows table must show them at once.
+    onSettled: () => qc.invalidateQueries({ queryKey: importKeys.all }),
   });
 }
 

@@ -168,8 +168,9 @@ describe('ImportService.commit — gate + atomicity + idempotency (#8)', () => {
     prisma.importBatch.findUnique.mockResolvedValue(
       stagedBatch({ import_rows: [{ id: 'r1', match_status: 'matched', matched_entity_id: 'sale-A', mapped_data: { mpu_id: 'A' } }] }),
     );
-    await expect(service.commit('b1', user)).rejects.toThrow('boom');
-    expect(tx.importBatch.update).not.toHaveBeenCalled();
+    // Since 2026-12-12 the failure is pinned to its row (the internal message stays in the server log).
+    await expect(service.commit('b1', user)).rejects.toMatchObject({ status: 422 });
+    expect(tx.importBatch.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'committed' }) }));
   });
 
   it('re-committing a committed batch is a no-op (idempotent)', async () => {
@@ -256,12 +257,26 @@ describe('ImportService.commit — LIVE sales (sales_entry:sales — IMP-013)', 
     tx.product.findFirst.mockResolvedValue(null);
     prisma.importBatch.findUnique.mockResolvedValue(liveBatch(row));
 
-    await expect(service.commit('b1', user)).rejects.toMatchObject({ code: 'IMPORT_PRODUCT_NOT_FOUND' });
-    expect(tx.importBatch.update).not.toHaveBeenCalled(); // never marked committed
+    // The domain error keeps its reason, pinned to its row (2026-12-12).
+    const err = await service.commit('b1', user).catch((e: unknown) => e);
+    const body = (err as { getResponse: () => { rows: { issue: string }[] } }).getResponse();
+    expect(body.rows[0].issue).toMatch(/no active internet product/);
+    expect(tx.importBatch.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'committed' }) }));
   });
 });
 
 describe('ImportService.commit — migration handlers', () => {
+  /** The data these rows refer to, as the commit re-check (2026-12-12) reads it before writing. */
+  const withMasterData = (prisma: ReturnType<typeof make>['prisma']) => {
+    prisma.client.findMany.mockResolvedValue([{ id: 'c1', client_code: 'VF' }]);
+    prisma.product.findMany.mockResolvedValue([
+      { client_id: 'c1', name: 'Internet', product_type: 'internet' },
+      { client_id: 'c1', name: 'TV', product_type: 'tv' },
+      { client_id: 'c1', name: 'Home Phone', product_type: 'home_phone' },
+    ]);
+    prisma.rep.findMany.mockResolvedValue([{ id: 'rep1', rep_code: 'RW-D-0001', external_code: null }]);
+  };
+
   it('a row the database refuses fails the commit with its row and column, not "An unexpected error occurred" (2026-12-12)', async () => {
     const { service, prisma, tx } = make();
     prisma.importBatch.findUnique.mockResolvedValue(
@@ -278,14 +293,63 @@ describe('ImportService.commit — migration handlers', () => {
     (tx.rep as Record<string, jest.Mock>).create = jest
       .fn()
       .mockRejectedValue(new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 't', meta: { target: ['external_code'] } }));
-    await expect(service.commit('b1', user)).rejects.toMatchObject({
-      status: 422,
-      message: 'Row 7: Partner code: this value is already used by another record. Change it on the row, or skip the row.',
-    });
+    const err = await service.commit('b1', user).catch((e: unknown) => e);
+    expect(err).toMatchObject({ status: 422 });
+    const body = (err as { getResponse: () => { message: string; rows: unknown[]; remaining: number } }).getResponse();
+    expect(body.message).toMatch(/^Nothing was imported: 1 row can't be imported as it is\./);
+    expect(body.rows).toEqual([
+      { row_number: 7, issue: 'Partner code: this value is already used by another record. Change it on the row, or skip the row.' },
+    ]);
+    // The reason is saved ON the row (outside the rolled-back transaction), so the next commit skips it.
+    expect(tx.importRow.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'r1' }, data: expect.objectContaining({ match_status: 'error' }) }),
+    );
+  });
+
+  it('an unexpected failure still names its row, with a support reference, never a bare 500', async () => {
+    const { service, prisma, tx } = make();
+    prisma.importBatch.findUnique.mockResolvedValue(
+      stagedBatch({
+        source_type: 'master_migration',
+        import_type: 'reps',
+        client_id: null,
+        import_rows: [{ id: 'r1', row_number: 4, match_status: 'matched', mapped_data: { rep_code: 'RW901', full_name: 'New Rep', hire_date: '2026-01-01' } }],
+      }),
+    );
+    (tx.rep as Record<string, jest.Mock>).create = jest.fn().mockRejectedValue(new Error('socket hang up'));
+    const err = await service.commit('b1', user).catch((e: unknown) => e);
+    const body = (err as { getResponse: () => { rows: { row_number: number; issue: string }[] } }).getResponse();
+    expect(body.rows[0].row_number).toBe(4);
+    expect(body.rows[0].issue).toMatch(/^This row could not be saved because of an unexpected problem \(reference [0-9a-f-]{36}\)\./);
+    expect(body.rows[0].issue).not.toContain('socket'); // the internal error is logged, never shown
+  });
+
+  it('re-checks a batch staged before a rule existed: a code taken since is refused BEFORE anything is written', async () => {
+    const { service, prisma, tx } = make();
+    prisma.importBatch.findUnique.mockResolvedValue(
+      stagedBatch({
+        source_type: 'master_migration',
+        import_type: 'reps',
+        client_id: null,
+        import_rows: [
+          { id: 'r1', row_number: 2, match_status: 'matched', mapped_data: { rep_code: 'RW900', full_name: 'Shadman Absar', hire_date: '2026-01-01' } },
+          { id: 'r2', row_number: 3, match_status: 'matched', mapped_data: { rep_code: 'RW901', full_name: 'New Rep', hire_date: '2026-01-01' } },
+        ],
+      }),
+    );
+    // RW900 now exists (created after this batch was staged).
+    prisma.rep.findMany.mockResolvedValue([{ rep_code: 'RW900', external_code: null, full_name: 'Shadman Absar' }]);
+    (tx.rep as Record<string, jest.Mock>).create = jest.fn();
+    const err = await service.commit('b1', user).catch((e: unknown) => e);
+    const body = (err as { getResponse: () => { rows: { row_number: number; issue: string }[]; remaining: number } }).getResponse();
+    expect(body.rows).toEqual([{ row_number: 2, issue: 'Rep: "RW900" already exists, and rep codes are never reused. Give this rep a new code.' }]);
+    expect(body.remaining).toBe(1);
+    expect(tx.rep.create).not.toHaveBeenCalled(); // nothing written
   });
 
   it('back-dated billing rate (by code) is inserted via the transaction (no Clients 422)', async () => {
     const { service, prisma, tx } = make();
+    withMasterData(prisma);
     prisma.importBatch.findUnique.mockResolvedValue(
       stagedBatch({
         source_type: 'master_migration',
@@ -302,6 +366,7 @@ describe('ImportService.commit — migration handlers', () => {
 
   it('HISTORICAL sale is created status=historical with historical_billed_amount + counts_toward_tally=false (never paid)', async () => {
     const { service, prisma, tx } = make();
+    withMasterData(prisma);
     prisma.importBatch.findUnique.mockResolvedValue(
       stagedBatch({
         source_type: 'master_migration',
@@ -327,6 +392,7 @@ describe('ImportService.commit — migration handlers', () => {
    */
   it('HISTORICAL multi-type row → ONE sale, N items, billed amount ONCE on the base item', async () => {
     const { service, prisma, tx } = make();
+    withMasterData(prisma);
     tx.product.findFirst
       .mockResolvedValueOnce({ id: 'p-int' })
       .mockResolvedValueOnce({ id: 'p-tv' })
@@ -570,6 +636,7 @@ describe('ImportService — back-dated config migration (#10)', () => {
 
   it('scopes a km rate to a client when the row names one, and keeps the two streams separate (#3)', async () => {
     const { service, prisma, tx } = make();
+    prisma.client.findMany.mockResolvedValue([{ id: 'c1', client_code: 'VF' }]); // what the commit re-check reads
     prisma.importBatch.findUnique.mockResolvedValue(
       stagedConfig('km_rates', { stream: 'client_bill', rate_per_km: '0.50', effective_from: PAST, client_code: 'VF' }),
     );
@@ -599,7 +666,10 @@ describe('ImportService — back-dated config migration (#10)', () => {
     prisma.importBatch.findUnique.mockResolvedValue(
       stagedConfig('commission_flat_rates', { product_type: 'parking', amount: '30.00', effective_from: PAST, client_code: null }),
     );
-    await expect(service.commit('b1', user)).rejects.toThrow(/not in the catalogue/i);
+    // Caught by the re-check before anything is written (2026-12-12): the row names the unknown type.
+    const err = await service.commit('b1', user).catch((e: unknown) => e);
+    const body = (err as { getResponse: () => { rows: { issue: string }[] } }).getResponse();
+    expect(body.rows[0].issue).toMatch(/parking/i);
     expect(tx.commissionFlatRate.create).not.toHaveBeenCalled();
   });
 

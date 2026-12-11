@@ -65,9 +65,13 @@ export function rowBucket(row: { match_status: string; issue?: string | null }, 
  * the commit is one transaction (#8).
  */
 export interface CommitFailure {
-  kind: 'row' | 'rule' | 'server';
-  /** The file row to fix, when the server named one. */
+  kind: 'rows' | 'row' | 'rule' | 'server';
+  /** The file row to fix, when the server named exactly one in the message. */
   row: number | null;
+  /** Every refused row with its reason (the server's `details.rows`), now marked skipped on the batch. */
+  rows: { row_number: number; issue: string }[];
+  /** How many rows the next commit would import without the refused ones. */
+  remaining: number | null;
   /** The reason, without the "Row N:" prefix. */
   text: string;
   /** The support reference of a server fault. */
@@ -79,8 +83,16 @@ export function commitFailure(err: unknown): CommitFailure {
   const details = e.details && typeof e.details === 'object' ? (e.details as Record<string, unknown>) : {};
   const reference = typeof details.correlationId === 'string' ? details.correlationId : null;
   const message = (e.message ?? '').trim();
-  if (!e.status || e.status >= 500) return { kind: 'server', row: null, text: message, reference };
+  const base = { row: null, rows: [], remaining: null, text: message, reference: null };
+  if (!e.status || e.status >= 500) return { ...base, kind: 'server', reference };
+  // Since 2026-12-12 the server re-checks every row and pins any failure to its row (details.rows).
+  if (Array.isArray(details.rows) && details.rows.length > 0) {
+    const rows = (details.rows as { row_number?: unknown; issue?: unknown }[])
+      .filter((r) => typeof r.row_number === 'number')
+      .map((r) => ({ row_number: r.row_number as number, issue: String(r.issue ?? '') }));
+    return { ...base, kind: 'rows', rows, remaining: typeof details.remaining === 'number' ? details.remaining : null };
+  }
   const m = /^Row (\d+): (.+)$/s.exec(message);
-  if (m) return { kind: 'row', row: Number(m[1]), text: m[2].trim(), reference: null };
-  return { kind: 'rule', row: null, text: message, reference: null };
+  if (m) return { ...base, kind: 'row', row: Number(m[1]), text: m[2].trim() };
+  return { ...base, kind: 'rule' };
 }
