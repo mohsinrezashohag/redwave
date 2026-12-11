@@ -262,6 +262,28 @@ describe('ImportService.commit — LIVE sales (sales_entry:sales — IMP-013)', 
 });
 
 describe('ImportService.commit — migration handlers', () => {
+  it('a row the database refuses fails the commit with its row and column, not "An unexpected error occurred" (2026-12-12)', async () => {
+    const { service, prisma, tx } = make();
+    prisma.importBatch.findUnique.mockResolvedValue(
+      stagedBatch({
+        source_type: 'master_migration',
+        import_type: 'reps',
+        client_id: null,
+        import_rows: [
+          { id: 'r1', row_number: 7, match_status: 'matched', mapped_data: { rep_code: 'RW900', full_name: 'Shadman Absar', hire_date: '2026-01-01', external_code: 'REDWAVE90' } },
+        ],
+      }),
+    );
+    const { Prisma } = await import('@prisma/client');
+    (tx.rep as Record<string, jest.Mock>).create = jest
+      .fn()
+      .mockRejectedValue(new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 't', meta: { target: ['external_code'] } }));
+    await expect(service.commit('b1', user)).rejects.toMatchObject({
+      status: 422,
+      message: 'Row 7: Partner code: this value is already used by another record. Change it on the row, or skip the row.',
+    });
+  });
+
   it('back-dated billing rate (by code) is inserted via the transaction (no Clients 422)', async () => {
     const { service, prisma, tx } = make();
     prisma.importBatch.findUnique.mockResolvedValue(

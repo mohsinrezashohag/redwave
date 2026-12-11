@@ -2,22 +2,69 @@
  * CommitConfirmModal — the high-stakes COMMIT confirm (import:approve). Commit is ATOMIC + IDEMPOTENT
  * SERVER-side (#8); this dialog requires a TYPED confirmation, explains the per-kind apply, and is
  * double-submit-safe. On success the batch is committed + locked; re-commit is a backend no-op so the caller
- * stops offering it. The server is the real gate — a 422 (still-unreconciled
- * mismatch) is surfaced via the error toast.
+ * stops offering it. The server is the real gate.
+ *
+ * A failed commit is explained HERE, not in a toast that disappears (2026-12-12): the reason the server gave
+ * (a refused row is named `Row N: <Column>: <problem>. <fix>.`), what to do about it step by step, and, for a
+ * fault the server could not explain, the reference to send to support. Nothing was imported either way.
  */
+import { useEffect, useState } from 'react';
 import { Banner, ConfirmDialog, useToast } from '../../../components/ui';
-import { useApiErrorToast } from '../../../lib/api/apiError';
 import { useCommit } from '../api/useImportMutations';
+import { commitFailure, type CommitFailure } from '../import.logic';
+import { IssueText } from './IssueText';
 import styles from './import.module.css';
 import type { ImportFileSummary, KindDef } from '../import.types';
+
+function FailureBanner({ failure }: { failure: CommitFailure }) {
+  if (failure.kind === 'server') {
+    return (
+      <Banner tone="danger" title="Nothing was imported">
+        The server could not finish the commit, so no row was applied. Try again. If it happens again, send this reference
+        to support so the cause can be found: <span className="mono">{failure.reference ?? 'no reference'}</span>.
+      </Banner>
+    );
+  }
+  return (
+    <Banner tone="danger" title={failure.row ? `Nothing was imported: row ${failure.row} needs a fix` : 'Nothing was imported'}>
+      <p className={styles.failureReason}>
+        <IssueText text={failure.text} />
+      </p>
+      <ol className={styles.failureSteps}>
+        {failure.row ? (
+          <>
+            <li>
+              Close this window and find <strong>row {failure.row}</strong> in the rows table.
+            </li>
+            <li>
+              Use <strong>Edit</strong> on that row to fix it, or <strong>Skip this row</strong> if it should not be imported.
+            </li>
+            <li>Commit again. Nothing was applied, so nothing will be created twice.</li>
+          </>
+        ) : (
+          <>
+            <li>Fix what the message describes, in the rows table or in the file.</li>
+            <li>Commit again. Nothing was applied, so nothing will be created twice.</li>
+          </>
+        )}
+      </ol>
+    </Banner>
+  );
+}
 
 export function CommitConfirmModal({ batchId, kind, counts, open, onClose }: { batchId: string; kind?: KindDef; counts: ImportFileSummary['counts']; open: boolean; onClose: () => void }) {
   const importing = counts.ready + counts.with_warnings + counts.held;
   const { toast } = useToast();
-  const onError = useApiErrorToast();
   const commit = useCommit();
+  const [failure, setFailure] = useState<CommitFailure | null>(null);
+
+  // A modal whose content outlives it starts clean on every open (§13.2).
+  useEffect(() => {
+    if (open) setFailure(null);
+  }, [open]);
 
   const onConfirm = () => {
+    setFailure(null);
     commit.mutate(batchId, {
       onSuccess: () => {
         toast({
@@ -27,7 +74,7 @@ export function CommitConfirmModal({ batchId, kind, counts, open, onClose }: { b
         });
         onClose();
       },
-      onError,
+      onError: (err) => setFailure(commitFailure(err)),
     });
   };
 
@@ -36,14 +83,18 @@ export function CommitConfirmModal({ batchId, kind, counts, open, onClose }: { b
       open={open}
       onOpenChange={(o) => !o && !commit.isPending && onClose()}
       title="Commit import"
-      confirmLabel="Commit import"
+      confirmLabel={failure ? 'Try again' : 'Commit import'}
       requireTyped="COMMIT"
       loading={commit.isPending}
       onConfirm={onConfirm}
     >
-      <Banner tone="warning" title="This cannot be undone.">
-        All the rows below are applied together. If anything fails, nothing is applied and the batch stays staged.
-      </Banner>
+      {failure ? (
+        <FailureBanner failure={failure} />
+      ) : (
+        <Banner tone="warning" title="This cannot be undone.">
+          All the rows below are applied together. If anything fails, nothing is applied and the batch stays staged.
+        </Banner>
+      )}
       <ul className={styles.issueGroupList}>
         <li><strong>{counts.ready + counts.with_warnings}</strong> row(s) imported{counts.with_warnings > 0 ? `, ${counts.with_warnings} of them with something left empty (listed on each sale)` : ''}.</li>
         {counts.held > 0 && <li><strong>{counts.held}</strong> possible duplicate(s) imported as held, not counted or paid until approved.</li>}

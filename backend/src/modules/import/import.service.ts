@@ -68,6 +68,7 @@ import { applyBillingRate } from './handlers/billing-rate.handler';
 import { applyKmRate } from './handlers/km-rate.handler';
 import { applyCommissionFlatRate } from './handlers/commission-config.handler';
 import { applyClient, applyHistoricalSale, applyProduct, applyRep } from './handlers/master.handlers';
+import { rowCommitError } from './commit-error.logic';
 import { splitServiceAddress } from './address.logic';
 import { foldName } from './product-name.logic';
 import { IMPORT_WARNINGS_KEY, placeholdersFor, salvageLiveRow } from './salvage.logic';
@@ -482,7 +483,11 @@ export class ImportService {
 
     const ctx = await this.buildCommitContext(kind, batch.create_missing);
     const updated = await this.prisma.$transaction(async (tx) => {
-      const entityId = await this.applyRow(tx, kind, c.matched_entity_id ?? row.matched_entity_id, mapped, user, id, ctx);
+      const entityId = await this.applyRow(tx, kind, c.matched_entity_id ?? row.matched_entity_id, mapped, user, id, ctx).catch(
+        (err: unknown) => {
+          throw rowCommitError(row.row_number, err); // a database refusal names its row, never a masked 500
+        },
+      );
       const issue = held ? [c.issue, HELD_ON_COMMIT_NOTE].filter(Boolean).join('\n') : c.issue;
       const saved = await tx.importRow.update({
         where: { id: row.id },
@@ -626,7 +631,13 @@ export class ImportService {
           }
           if (!applicable.has(row.id)) continue; // already ignored by hand
           const mapped = row.mapped_data as RawRow;
-          const entityId = await this.applyRow(tx, kind, row.matched_entity_id, mapped, user, id, commitCtx);
+          const entityId = await this.applyRow(tx, kind, row.matched_entity_id, mapped, user, id, commitCtx).catch(
+            (err: unknown) => {
+              // A database refusal names its row and column instead of "An unexpected error occurred". The
+              // batch still rolls back whole (#8). — commit-error.logic
+              throw rowCommitError(row.row_number, err);
+            },
+          );
           const held = plan.held.includes(row.id);
           await tx.importRow.update({
             where: { id: row.id },
@@ -964,14 +975,50 @@ export class ImportService {
     });
   }
 
+  /**
+   * Reps. rep_code and external_code (partner code) are both UNIQUE and a rep is looked up by either, so
+   * every collision is found HERE, case-insensitively and across the file, instead of at commit, where the
+   * database refused it and the whole batch failed as "An unexpected error occurred" (2026-12-12).
+   */
   private async classifyReps(mappedRows: RawRow[]): Promise<Classification[]> {
-    const codes = uniqCodes(mappedRows, 'rep_code');
-    const existing = new Set(
-      (await this.prisma.rep.findMany({ where: { rep_code: { in: codes } }, select: { rep_code: true } })).map((r) => up(r.rep_code)),
-    );
+    const keys = [...new Set([...uniqCodes(mappedRows, 'rep_code'), ...uniqCodes(mappedRows, 'external_code')].map(up))];
+    const existing = keys.length
+      ? await this.prisma.rep.findMany({
+          where: {
+            OR: [
+              { rep_code: { in: keys, mode: 'insensitive' } },
+              { external_code: { in: keys, mode: 'insensitive' } },
+            ],
+          },
+          select: { rep_code: true, external_code: true, full_name: true },
+        })
+      : [];
+    const label = (r: { rep_code: string; full_name: string }) => `${r.full_name} (${r.rep_code})`;
+    const byRepCode = new Map(existing.map((r) => [up(r.rep_code), r]));
+    const byPartnerCode = new Map(existing.filter((r) => r.external_code).map((r) => [up(r.external_code), r]));
+    const count = (key: string) => {
+      const seen = new Map<string, number>();
+      for (const r of mappedRows) {
+        const v = up(str(r, key));
+        if (v) seen.set(v, (seen.get(v) ?? 0) + 1);
+      }
+      return seen;
+    };
+    const codeCounts = count('rep_code');
+    const partnerCounts = count('external_code');
     return mappedRows.map((r) => {
       canonicaliseSingle(r, 'status', REP_STATUS_VOCAB); // "Active" → active
-      return classifyRepRow(r, { codeExists: existing.has(up(str(r, 'rep_code'))) });
+      const code = up(str(r, 'rep_code'));
+      const partner = up(str(r, 'external_code'));
+      const partnerOwner = partner ? (byPartnerCode.get(partner) ?? byRepCode.get(partner) ?? null) : null;
+      const codeAsPartner = code ? byPartnerCode.get(code) : undefined;
+      return classifyRepRow(r, {
+        codeExists: !!code && byRepCode.has(code),
+        codeRepeatedInFile: !!code && (codeCounts.get(code) ?? 0) > 1,
+        codeIsPartnerCodeOf: codeAsPartner ? label(codeAsPartner) : null,
+        partnerCodeTakenBy: partnerOwner ? label(partnerOwner) : null,
+        partnerCodeRepeatedInFile: !!partner && (partnerCounts.get(partner) ?? 0) > 1,
+      });
     });
   }
 

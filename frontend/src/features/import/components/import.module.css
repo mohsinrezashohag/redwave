@@ -377,3 +377,26 @@
   font-size: var(--text-sm);
   white-space: nowrap;
 }
+
+/* Why a commit failed, inside the commit window (2026-12-12). */
+.failureReason {
+  margin: 0 0 var(--space-2);
+}
+
+.failureSteps {
+  margin: 0;
+  padding-left: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* The empty template for the chosen import type, on the upload step (2026-12-12). */
+.templateLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}

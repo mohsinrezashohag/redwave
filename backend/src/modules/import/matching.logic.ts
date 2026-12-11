@@ -187,13 +187,44 @@ export function classifyProductRow(
 }
 
 // ── master_migration + reps (create reps; rep_code never reused, #11) ────────────────────────────
-export function classifyRepRow(mapped: RawRow, ctx: { codeExists: boolean }): Classification {
+export function classifyRepRow(
+  mapped: RawRow,
+  ctx: {
+    codeExists: boolean;
+    /**
+     * Every conflict the reps table would refuse at commit, checked here so it is a row message and not an
+     * "unexpected error" that rolls the whole batch back (2026-12-12, a 63-rep file). rep_code and
+     * external_code are both UNIQUE, and a code is looked up in either column, so they must not collide.
+     */
+    /** The same rep code appears on another row of this file. */
+    codeRepeatedInFile?: boolean;
+    /** An existing rep already uses this rep code as their partner code (name shown). */
+    codeIsPartnerCodeOf?: string | null;
+    /** An existing rep already has this partner code, as partner code or rep code (name shown). */
+    partnerCodeTakenBy?: string | null;
+    /** The same partner code appears on another row of this file. */
+    partnerCodeRepeatedInFile?: boolean;
+  },
+): Classification {
   const rep_code = str(mapped, 'rep_code');
   const full_name = str(mapped, 'full_name');
+  const partner = str(mapped, 'external_code');
   if (!rep_code) return error(missingIssue('rep_code', 'RW012'));
   if (!full_name) return error(missingIssue('full_name', 'Jane Doe'));
   if (dateIssue(mapped, 'hire_date', true)) return error(dateIssue(mapped, 'hire_date', true)!);
   if (ctx.codeExists) return error(rowIssue('rep_code', `${quote(rep_code)} already exists, and rep codes are never reused`, 'Give this rep a new code'));
+  if (ctx.codeIsPartnerCodeOf) {
+    return error(rowIssue('rep_code', `${quote(rep_code)} is already the partner code of ${ctx.codeIsPartnerCodeOf}`, 'Give this rep a different code'));
+  }
+  if (ctx.codeRepeatedInFile) {
+    return error(rowIssue('rep_code', `${quote(rep_code)} appears on more than one row of this file`, 'Keep one row per rep, or give each rep its own code'));
+  }
+  if (partner && ctx.partnerCodeTakenBy) {
+    return error(rowIssue('external_code', `${quote(partner)} is already used by ${ctx.partnerCodeTakenBy}`, 'Leave the partner code empty, or fix it'));
+  }
+  if (partner && ctx.partnerCodeRepeatedInFile) {
+    return error(rowIssue('external_code', `${quote(partner)} appears on more than one row of this file`, 'Give each rep its own partner code, or leave it empty'));
+  }
   return matched();
 }
 

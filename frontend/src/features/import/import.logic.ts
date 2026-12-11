@@ -57,3 +57,30 @@ export function rowBucket(row: { match_status: string; issue?: string | null }, 
   if (row.match_status === 'duplicate' && liveSales) return 'held';
   return 'skipped';
 }
+
+/**
+ * Why a commit failed, for the commit window (2026-12-12). The server names a refused row as
+ * `Row N: <Column>: <problem>. <fix>.` (backend import/commit-error.logic); anything it could not explain is a
+ * masked 500 carrying a reference (`details.correlationId`) for support. Nothing is imported in either case:
+ * the commit is one transaction (#8).
+ */
+export interface CommitFailure {
+  kind: 'row' | 'rule' | 'server';
+  /** The file row to fix, when the server named one. */
+  row: number | null;
+  /** The reason, without the "Row N:" prefix. */
+  text: string;
+  /** The support reference of a server fault. */
+  reference: string | null;
+}
+
+export function commitFailure(err: unknown): CommitFailure {
+  const e = (err ?? {}) as { status?: number; message?: string; details?: unknown };
+  const details = e.details && typeof e.details === 'object' ? (e.details as Record<string, unknown>) : {};
+  const reference = typeof details.correlationId === 'string' ? details.correlationId : null;
+  const message = (e.message ?? '').trim();
+  if (!e.status || e.status >= 500) return { kind: 'server', row: null, text: message, reference };
+  const m = /^Row (\d+): (.+)$/s.exec(message);
+  if (m) return { kind: 'row', row: Number(m[1]), text: m[2].trim(), reference: null };
+  return { kind: 'rule', row: null, text: message, reference: null };
+}

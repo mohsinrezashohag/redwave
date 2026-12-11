@@ -4,7 +4,7 @@
  * mapping + classifies — the UI does NO matching. On success → the batch detail (mapping + reconcile +
  * commit). `import:create`; 403 → AccessDenied; the server is the real gate (§5).
  */
-import { Eye, Upload } from 'lucide-react';
+import { Download, Eye, Upload } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Banner, Button, Card, Checkbox, FileUpload, FormField, MoneyInput, PageHeader, Select } from '../../../components/ui';
@@ -20,6 +20,7 @@ import { KINDS } from '../import.types';
 import styles from '../components/import.module.css';
 import type { ImportKind, ImportPreview } from '../import.types';
 import { useUnsavedChangesGuard } from '../../../lib/forms/useUnsavedChangesGuard';
+import { downloadTemplate, requiredColumns, templateForKind } from '../templates';
 
 const NO_MAPPING = '__auto__';
 
@@ -44,6 +45,9 @@ export default function NewImportPage() {
   const leave = useUnsavedChangesGuard(file !== null);
 
   const kindDef = useMemo(() => KINDS.find((k) => k.kind === kind)!, [kind]);
+  // The empty template for this import type, and its required columns (2026-12-12).
+  const template = useMemo(() => templateForKind(kind), [kind]);
+  const required = useMemo(() => (template ? requiredColumns(template) : []), [template]);
   const clientsQ = useClients('active', canCreate && canViewClients && kindDef.needsClient);
   const mappingsQ = useImportMappings(kindDef.source_type, canCreate);
   const mappings = (mappingsQ.data ?? []).filter((m) => m.source_type === kindDef.source_type);
@@ -167,9 +171,28 @@ export default function NewImportPage() {
             hint="Excel (.xlsx/.xls) or CSV/TSV, up to 15 MB"
             onFiles={(f) => { setFile(f[0] ?? null); setError(null); resetPreview(); }}
           />
+          {/* The template for THIS import type, where the file is chosen (2026-12-12): an empty file with the exact
+              column names, so nobody has to guess the layout or go back to the import home. */}
+          {template && (
+            <div className={styles.templateLine}>
+              <span>
+                Not sure of the layout? Download an empty template for <strong>{kindDef.label}</strong>:
+              </span>
+              <Button variant="tertiary" size="sm" leftIcon={<Download size={14} />} onClick={() => downloadTemplate(template, 'xlsx', { empty: true })}>
+                Excel
+              </Button>
+              <Button variant="tertiary" size="sm" leftIcon={<Download size={14} />} onClick={() => downloadTemplate(template, 'csv', { empty: true })}>
+                CSV
+              </Button>
+            </div>
+          )}
+          {template && required.length > 0 && (
+            <p className={styles.hint}>
+              Required columns: <strong>{required.join(', ')}</strong>. The import home shows every column with an example.
+            </p>
+          )}
           <p className={styles.hint}>
-            Need the format? Download a template from the import home. Column names are matched loosely, and a
-            title row or an extra worksheet is fine. Check the preview to confirm.
+            Column names are matched loosely, and a title row or an extra worksheet is fine. Check the preview to confirm.
           </p>
           {error && <Banner tone="danger" title="Can’t continue yet">{error}</Banner>}
         </div>

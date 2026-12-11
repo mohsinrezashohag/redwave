@@ -13,6 +13,7 @@
 const LABELS: Record<string, string> = {
   client_code: 'Client',
   rep_code: 'Rep',
+  external_code: 'Partner code',
   product_types: 'Product types',
   product_type: 'Product type',
   product_name: 'Product',
