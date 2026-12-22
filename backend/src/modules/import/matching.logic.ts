@@ -187,23 +187,77 @@ export function classifyProductRow(
 }
 
 // ── master_migration + reps (create reps; rep_code never reused, #11) ────────────────────────────
+/** An existing rep as the reps import compares it (dates as 'YYYY-MM-DD'). */
+export interface ExistingRep {
+  id: string;
+  rep_code: string;
+  external_code: string | null;
+  full_name: string;
+  hire_date: string;
+  status: string;
+}
+
+/** The fields a reps-import row may change on an existing rep (the rep code is never one of them, #11). */
+export interface RepUpdateData {
+  full_name?: string;
+  hire_date?: string;
+  status?: 'active' | 'terminated';
+  external_code?: string;
+}
+
+const sameName = (a: string | null | undefined, b: string | null | undefined) => {
+  const fold = (v: string | null | undefined) =>
+    (v ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  return fold(a) === fold(b);
+};
+
+/**
+ * What a row would change on the rep it matched (2026-12-12): the data to write, and a readable line per
+ * change. Shared by the review (to show it) and the commit (to write it), so they cannot disagree. Empty
+ * cells change nothing; the rep code never changes (#11); a partner code equal to the rep's own code is not
+ * stored twice.
+ */
+export function repUpdatePlan(existing: ExistingRep, mapped: RawRow): { data: RepUpdateData; changes: string[] } {
+  const data: RepUpdateData = {};
+  const changes: string[] = [];
+  const name = str(mapped, 'full_name')?.trim();
+  if (name && name !== existing.full_name.trim()) {
+    data.full_name = name;
+    changes.push(`Name ${quote(existing.full_name)} → ${quote(name)}`);
+  }
+  const hire = str(mapped, 'hire_date');
+  if (hire && DATE.test(hire) && hire !== existing.hire_date) {
+    data.hire_date = hire;
+    changes.push(`Hire date ${existing.hire_date} → ${hire}`);
+  }
+  const status = str(mapped, 'status');
+  if ((status === 'active' || status === 'terminated') && status !== existing.status) {
+    data.status = status;
+    changes.push(`Status ${existing.status} → ${status.toUpperCase()}`);
+  }
+  const partner = str(mapped, 'external_code')?.toUpperCase();
+  if (partner && partner !== existing.rep_code.toUpperCase() && partner !== (existing.external_code ?? '').toUpperCase()) {
+    data.external_code = partner;
+    changes.push(`Partner code ${existing.external_code ? quote(existing.external_code) : 'empty'} → ${quote(partner)}`);
+  }
+  return { data, changes };
+}
+
 export function classifyRepRow(
   mapped: RawRow,
   ctx: {
-    codeExists: boolean;
     /**
-     * Every conflict the reps table would refuse at commit, checked here so it is a row message and not an
-     * "unexpected error" that rolls the whole batch back (2026-12-12, a 63-rep file). rep_code and
-     * external_code are both UNIQUE, and a code is looked up in either column, so they must not collide.
+     * The rep this row refers to, found by its rep code or partner code in EITHER column (2026-12-12). A file
+     * that lists people already in the system UPDATES them instead of failing (or creating a second copy of the
+     * same person): see `repUpdatePlan`.
      */
-    /** The same rep code appears on another row of this file. */
-    codeRepeatedInFile?: boolean;
-    /** An existing rep already uses this rep code as their partner code (name shown). */
-    codeIsPartnerCodeOf?: string | null;
-    /** An existing rep already has this partner code, as partner code or rep code (name shown). */
-    partnerCodeTakenBy?: string | null;
-    /** The same partner code appears on another row of this file. */
-    partnerCodeRepeatedInFile?: boolean;
+    existing?: ExistingRep | null;
+    /** The rep code and the partner code point at two DIFFERENT existing reps (both shown). */
+    twoReps?: string | null;
+    /** Another row of this file refers to the same rep (by code, partner code, or matched person). */
+    repeatedInFile?: 'rep_code' | 'external_code' | null;
+    /** Kept for older callers/tests: the rep code exists (treated as `existing` without details). */
+    codeExists?: boolean;
   },
 ): Classification {
   const rep_code = str(mapped, 'rep_code');
@@ -212,19 +266,40 @@ export function classifyRepRow(
   if (!rep_code) return error(missingIssue('rep_code', 'RW012'));
   if (!full_name) return error(missingIssue('full_name', 'Jane Doe'));
   if (dateIssue(mapped, 'hire_date', true)) return error(dateIssue(mapped, 'hire_date', true)!);
+  if (ctx.twoReps) {
+    return error(rowIssue('rep_code', `the rep code and the partner code belong to two different reps (${ctx.twoReps})`, 'Check both codes on this row'));
+  }
+  if (ctx.repeatedInFile) {
+    const value = ctx.repeatedInFile === 'rep_code' ? rep_code : partner;
+    return error(
+      rowIssue(ctx.repeatedInFile, `${quote(value)} appears on more than one row of this file`, 'Keep one row per rep, or skip the extra rows'),
+    );
+  }
+  const existing = ctx.existing;
+  if (existing) {
+    // Same code, different person: a real conflict, never an update.
+    if (!sameName(existing.full_name, full_name)) {
+      const column = existing.rep_code.toUpperCase() === rep_code.toUpperCase() || existing.external_code?.toUpperCase() === rep_code.toUpperCase() ? 'rep_code' : 'external_code';
+      const value = column === 'rep_code' ? rep_code : partner;
+      return error(
+        rowIssue(
+          column,
+          `${quote(value)} belongs to ${existing.full_name} (${existing.rep_code}), but this row is ${quote(full_name)}`,
+          'Check the code and the name, or leave the code empty if this is a different person',
+        ),
+      );
+    }
+    const plan = repUpdatePlan(existing, mapped);
+    const keepsCode = existing.rep_code.toUpperCase() !== rep_code.toUpperCase() ? ` The rep code stays ${existing.rep_code}; rep codes never change.` : '';
+    return {
+      match_status: 'matched',
+      matched_entity_id: existing.id,
+      issue: plan.changes.length
+        ? `Already in the system as ${existing.full_name} (${existing.rep_code}). Will update: ${plan.changes.join('; ')}.${keepsCode}`
+        : `Already in the system as ${existing.full_name} (${existing.rep_code}). Nothing to change.${keepsCode}`,
+    };
+  }
   if (ctx.codeExists) return error(rowIssue('rep_code', `${quote(rep_code)} already exists, and rep codes are never reused`, 'Give this rep a new code'));
-  if (ctx.codeIsPartnerCodeOf) {
-    return error(rowIssue('rep_code', `${quote(rep_code)} is already the partner code of ${ctx.codeIsPartnerCodeOf}`, 'Give this rep a different code'));
-  }
-  if (ctx.codeRepeatedInFile) {
-    return error(rowIssue('rep_code', `${quote(rep_code)} appears on more than one row of this file`, 'Keep one row per rep, or give each rep its own code'));
-  }
-  if (partner && ctx.partnerCodeTakenBy) {
-    return error(rowIssue('external_code', `${quote(partner)} is already used by ${ctx.partnerCodeTakenBy}`, 'Leave the partner code empty, or fix it'));
-  }
-  if (partner && ctx.partnerCodeRepeatedInFile) {
-    return error(rowIssue('external_code', `${quote(partner)} appears on more than one row of this file`, 'Give each rep its own partner code, or leave it empty'));
-  }
   return matched();
 }
 

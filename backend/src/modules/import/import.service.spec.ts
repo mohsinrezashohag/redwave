@@ -324,7 +324,7 @@ describe('ImportService.commit — migration handlers', () => {
     expect(body.rows[0].issue).not.toContain('socket'); // the internal error is logged, never shown
   });
 
-  it('re-checks a batch staged before a rule existed: a code taken since is refused BEFORE anything is written', async () => {
+  it('re-checks a batch staged before a rule existed: a code taken since by ANOTHER person is refused BEFORE anything is written', async () => {
     const { service, prisma, tx } = make();
     prisma.importBatch.findUnique.mockResolvedValue(
       stagedBatch({
@@ -337,14 +337,53 @@ describe('ImportService.commit — migration handlers', () => {
         ],
       }),
     );
-    // RW900 now exists (created after this batch was staged).
-    prisma.rep.findMany.mockResolvedValue([{ rep_code: 'RW900', external_code: null, full_name: 'Shadman Absar' }]);
+    // RW900 now exists, given to a different person after this batch was staged.
+    prisma.rep.findMany.mockResolvedValue([
+      { id: 'rep-x', rep_code: 'RW900', external_code: null, full_name: 'Morgan Manager', hire_date: new Date('2026-01-01T00:00:00Z'), status: 'active' },
+    ]);
     (tx.rep as Record<string, jest.Mock>).create = jest.fn();
     const err = await service.commit('b1', user).catch((e: unknown) => e);
     const body = (err as { getResponse: () => { rows: { row_number: number; issue: string }[]; remaining: number } }).getResponse();
-    expect(body.rows).toEqual([{ row_number: 2, issue: 'Rep: "RW900" already exists, and rep codes are never reused. Give this rep a new code.' }]);
+    expect(body.rows).toEqual([
+      {
+        row_number: 2,
+        issue: 'Rep: "RW900" belongs to Morgan Manager (RW900), but this row is "Shadman Absar". Check the code and the name, or leave the code empty if this is a different person.',
+      },
+    ]);
     expect(body.remaining).toBe(1);
     expect(tx.rep.create).not.toHaveBeenCalled(); // nothing written
+  });
+
+  it('a rep already in the system is UPDATED at commit, never created twice; the rep code is untouched (2026-12-12)', async () => {
+    const { service, prisma, tx } = make();
+    const existing = {
+      id: 'rep-32', rep_code: 'REDWAVE32', external_code: null, full_name: 'Chukwuemeka John Ishiekwene',
+      hire_date: new Date('2026-01-01T00:00:00Z'), status: 'active',
+    };
+    prisma.importBatch.findUnique.mockResolvedValue(
+      stagedBatch({
+        source_type: 'master_migration',
+        import_type: 'reps',
+        client_id: null,
+        import_rows: [
+          {
+            id: 'r1', row_number: 24, match_status: 'matched', matched_entity_id: 'rep-32',
+            mapped_data: { rep_code: 'RW-D-0032', external_code: 'REDWAVE32', full_name: 'Chukwuemeka John Ishiekwene', hire_date: '2026-05-24', status: 'terminated' },
+          },
+        ],
+      }),
+    );
+    prisma.rep.findMany.mockResolvedValue([existing]);
+    const repMock = tx.rep as Record<string, jest.Mock>;
+    repMock.findUnique = jest.fn().mockResolvedValue(existing);
+    repMock.update = jest.fn().mockResolvedValue(existing);
+    repMock.create = jest.fn();
+    await service.commit('b1', user);
+    expect(repMock.create).not.toHaveBeenCalled();
+    expect(repMock.update).toHaveBeenCalledWith({
+      where: { id: 'rep-32' },
+      data: { hire_date: new Date('2026-05-24T00:00:00.000Z'), status: 'terminated' },
+    });
   });
 
   it('back-dated billing rate (by code) is inserted via the transaction (no Clients 422)', async () => {

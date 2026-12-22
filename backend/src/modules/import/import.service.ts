@@ -43,6 +43,7 @@ import {
   dateIssue,
   classifyProductRow,
   classifyRepRow,
+  ExistingRep,
   classifySalesRow,
   ACCEPT_DUPLICATE_KEY,
   ACCEPTED_DUPLICATE_ISSUE,
@@ -788,7 +789,7 @@ export class ImportService {
       case 'create_products':
         return applyProduct(tx, mapped, user.id);
       case 'create_reps':
-        return applyRep(tx, mapped, user.id);
+        return applyRep(tx, mapped, user.id, matchedEntityId);
       case 'historical_sales':
         return applyHistoricalSale(tx, mapped, batchId, ctx.behaviours, {
           createMissing: ctx.createMissing,
@@ -1057,7 +1058,7 @@ export class ImportService {
    */
   private async classifyReps(mappedRows: RawRow[]): Promise<Classification[]> {
     const keys = [...new Set([...uniqCodes(mappedRows, 'rep_code'), ...uniqCodes(mappedRows, 'external_code')].map(up))];
-    const existing = keys.length
+    const rows = keys.length
       ? await this.prisma.rep.findMany({
           where: {
             OR: [
@@ -1065,35 +1066,54 @@ export class ImportService {
               { external_code: { in: keys, mode: 'insensitive' } },
             ],
           },
-          select: { rep_code: true, external_code: true, full_name: true },
+          select: { id: true, rep_code: true, external_code: true, full_name: true, hire_date: true, status: true },
         })
       : [];
-    const label = (r: { rep_code: string; full_name: string }) => `${r.full_name} (${r.rep_code})`;
-    const byRepCode = new Map(existing.map((r) => [up(r.rep_code), r]));
-    const byPartnerCode = new Map(existing.filter((r) => r.external_code).map((r) => [up(r.external_code), r]));
-    const count = (key: string) => {
+    const existing: ExistingRep[] = rows.map((r) => ({
+      id: r.id,
+      rep_code: r.rep_code,
+      external_code: r.external_code,
+      full_name: r.full_name,
+      hire_date: r.hire_date.toISOString().slice(0, 10), // a UTC-midnight DATE: this IS the day (#7)
+      status: r.status,
+    }));
+    // A code refers to a rep whether it is their rep code or their partner code.
+    const byAnyCode = new Map<string, ExistingRep>();
+    for (const r of existing) {
+      byAnyCode.set(up(r.rep_code), r);
+      if (r.external_code) byAnyCode.set(up(r.external_code), r);
+    }
+    const label = (r: ExistingRep) => `${r.full_name} (${r.rep_code})`;
+
+    // Which existing rep (or new code) each row is about, to find two rows about the same rep.
+    const resolved = mappedRows.map((r) => {
+      const code = up(str(r, 'rep_code'));
+      const partner = up(str(r, 'external_code'));
+      const byCode = code ? byAnyCode.get(code) : undefined;
+      const byPartner = partner ? byAnyCode.get(partner) : undefined;
+      return { code, partner, byCode, byPartner, match: byCode ?? byPartner };
+    });
+    const tally = (keyOf: (x: (typeof resolved)[number]) => string | null) => {
       const seen = new Map<string, number>();
-      for (const r of mappedRows) {
-        const v = up(str(r, key));
-        if (v) seen.set(v, (seen.get(v) ?? 0) + 1);
+      for (const x of resolved) {
+        const k = keyOf(x);
+        if (k) seen.set(k, (seen.get(k) ?? 0) + 1);
       }
       return seen;
     };
-    const codeCounts = count('rep_code');
-    const partnerCounts = count('external_code');
-    return mappedRows.map((r) => {
+    const perRep = tally((x) => (x.match ? `rep:${x.match.id}` : null));
+    const perCode = tally((x) => (x.match ? null : x.code ? `code:${x.code}` : null));
+    const perPartner = tally((x) => (x.match ? null : x.partner ? `partner:${x.partner}` : null));
+
+    return mappedRows.map((r, i) => {
       canonicaliseSingle(r, 'status', REP_STATUS_VOCAB); // "Active" → active
-      const code = up(str(r, 'rep_code'));
-      const partner = up(str(r, 'external_code'));
-      const partnerOwner = partner ? (byPartnerCode.get(partner) ?? byRepCode.get(partner) ?? null) : null;
-      const codeAsPartner = code ? byPartnerCode.get(code) : undefined;
-      return classifyRepRow(r, {
-        codeExists: !!code && byRepCode.has(code),
-        codeRepeatedInFile: !!code && (codeCounts.get(code) ?? 0) > 1,
-        codeIsPartnerCodeOf: codeAsPartner ? label(codeAsPartner) : null,
-        partnerCodeTakenBy: partnerOwner ? label(partnerOwner) : null,
-        partnerCodeRepeatedInFile: !!partner && (partnerCounts.get(partner) ?? 0) > 1,
-      });
+      const x = resolved[i];
+      const twoReps = x.byCode && x.byPartner && x.byCode.id !== x.byPartner.id ? `${label(x.byCode)} and ${label(x.byPartner)}` : null;
+      let repeatedInFile: 'rep_code' | 'external_code' | null = null;
+      if (x.match && (perRep.get(`rep:${x.match.id}`) ?? 0) > 1) repeatedInFile = x.byCode ? 'rep_code' : 'external_code';
+      else if (!x.match && x.code && (perCode.get(`code:${x.code}`) ?? 0) > 1) repeatedInFile = 'rep_code';
+      else if (!x.match && x.partner && (perPartner.get(`partner:${x.partner}`) ?? 0) > 1) repeatedInFile = 'external_code';
+      return classifyRepRow(r, { existing: x.match ?? null, twoReps, repeatedInFile });
     });
   }
 
