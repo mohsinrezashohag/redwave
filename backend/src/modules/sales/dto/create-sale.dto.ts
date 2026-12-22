@@ -13,6 +13,7 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
+import { SALE_TYPES, type SaleTypeKey } from '../sale-type.logic';
 
 import { REGION_CODES } from '../../../common/geo/regions';
 
@@ -131,6 +132,14 @@ export class CreateSaleDto {
   @IsOptional()
   @IsBoolean()
   is_greenfield?: boolean;
+
+  @ApiPropertyOptional({
+    enum: SALE_TYPES,
+    description: 'Regular (default) / Greenfield / MDU / FTTN / Walleye / Drop permit. Only greenfield changes the pay (#9). Wins over is_greenfield.',
+  })
+  @IsOptional()
+  @IsIn(SALE_TYPES)
+  sale_type?: SaleTypeKey;
 
   @ApiProperty({ type: [SaleItemInput], description: 'One or more products on this sale.' })
   @IsArray()

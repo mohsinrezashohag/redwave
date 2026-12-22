@@ -78,6 +78,7 @@ import { buildPage, resolveOrderBy, toSkipTake } from '../../common/pagination/p
 import { CommissionConfigProvider } from '../commission/commission-config.provider';
 import { CommissionEngineService } from '../engine/commission-engine.service';
 import { mapToEngineProductType } from '../payrun/activation-mapping.logic';
+import { SALE_TYPE_LABELS, greenfieldOf, isSaleType, resolveSaleType, type SaleTypeKey } from './sale-type.logic';
 
 const dateOnly = (value: string): Date => new Date(`${value}T00:00:00.000Z`);
 
@@ -145,6 +146,7 @@ const EDIT_LABELS: Record<string, string> = {
   customer_phone: 'Phone',
   activation_date: 'Activation date',
   is_greenfield: 'Greenfield',
+  sale_type: 'Sale type',
   items: 'Products',
 };
 
@@ -215,7 +217,9 @@ export class SalesService {
     const duplicateOf = client.client_code === UNASSIGNED_CLIENT_CODE ? null : await this.findDuplicateFor(db, client.id, dto);
 
     const saleDate = dto.sale_date ?? todayInWinnipeg();
-    const isGreenfield = dto.is_greenfield ?? false;
+    // The sale type dropdown; greenfield is derived from it so the pay run's signal never disagrees. — #9
+    const saleType = resolveSaleType(dto);
+    const isGreenfield = greenfieldOf(saleType);
     const base = saleCodeBase({
       saleDate,
       clientCode: client.client_code,
@@ -238,6 +242,7 @@ export class SalesService {
       postal_code: dto.postal_code,
       customer_phone: dto.customer_phone?.trim() || null,
       mpu_id: dto.mpu_id ?? null,
+      sale_type: saleType,
       is_greenfield: isGreenfield,
       // No per-sale validation step any more (App Review Feedback, 2026-11-28): a clean sale counts as soon as
       // it is submitted. Only a flagged possible duplicate stays `entered`, waiting for an approver.
@@ -252,7 +257,7 @@ export class SalesService {
       },
     });
 
-    return { repId, clientId: client.id, isGreenfield, base, data, duplicateOf };
+    return { repId, clientId: client.id, isGreenfield, saleType, base, data, duplicateOf };
   }
 
   /**
@@ -344,6 +349,7 @@ export class SalesService {
         status: resolved.duplicateOf ? 'entered' : 'validated',
         item_count: dto.items.length,
         is_greenfield: resolved.isGreenfield,
+        sale_type: resolved.saleType,
         duplicate_of_sale_id: resolved.duplicateOf?.id ?? null,
         duplicate_reason: resolved.duplicateOf?.reason ?? null,
       },
@@ -685,6 +691,7 @@ export class SalesService {
       customer_phone: sale.customer_phone,
       activation_date: sale.activation_date,
       is_greenfield: sale.is_greenfield,
+      sale_type: sale.sale_type,
       product_ids: sale.sale_items.map((i) => i.product_id),
     };
   }
@@ -722,7 +729,10 @@ export class SalesService {
       throw new DomainError('SALE_REGION_INVALID', 'Province/State must be a province, territory or US state code.');
     }
 
-    const isGreenfield = changes.is_greenfield ?? sale.is_greenfield;
+    // A pending request filed before the dropdown may carry only is_greenfield; both resolve to one type.
+    const typeTouched = changes.sale_type !== undefined || changes.is_greenfield !== undefined;
+    const saleType = resolveSaleType(changes, sale.sale_type);
+    const isGreenfield = greenfieldOf(saleType);
     const nameTouched =
       changes.customer_first_name !== undefined ||
       changes.customer_last_name !== undefined ||
@@ -755,7 +765,6 @@ export class SalesService {
               ? dateOnly(changes.activation_date)
               : null
             : undefined,
-        is_greenfield: changes.is_greenfield,
       },
     });
 
@@ -778,8 +787,8 @@ export class SalesService {
         });
       }
     }
-    if (changes.is_greenfield !== undefined) {
-      await this.applyGreenfield(tx, sale.id, isGreenfield);
+    if (typeTouched) {
+      await this.applySaleType(tx, sale.id, saleType);
     }
   }
 
@@ -964,6 +973,7 @@ export class SalesService {
       const display = (key: string, value: unknown): string | null => {
         if (value === null || value === undefined) return null;
         if (key === 'is_greenfield') return value ? 'Yes' : 'No';
+        if (key === 'sale_type') return isSaleType(value) ? SALE_TYPE_LABELS[value] : String(value);
         if (key === 'items') return (value as string[]).map((id) => productName.get(id) ?? id).join(', ');
         if (value instanceof Date) return value.toISOString().slice(0, 10);
         return String(value);
@@ -1019,7 +1029,7 @@ export class SalesService {
       entityId: id,
       action: 'validate',
       before: { status: 'entered' },
-      after: { status: 'validated', is_greenfield: updated.is_greenfield },
+      after: { status: 'validated', is_greenfield: updated.is_greenfield, sale_type: updated.sale_type },
     });
     // Best-effort, post-commit: notify the rep their sale was validated. — sale_validated / RPT-009
     const rep = await this.prisma.rep.findUnique({ where: { id: updated.rep_id }, select: { user_id: true } });
@@ -1058,8 +1068,9 @@ export class SalesService {
         { duplicate_of_sale_id: sale.duplicate_of_sale_id },
       );
     }
-    if (dto.is_greenfield !== undefined && dto.is_greenfield !== sale.is_greenfield) {
-      await this.applyGreenfield(tx, id, dto.is_greenfield);
+    if (dto.sale_type !== undefined || dto.is_greenfield !== undefined) {
+      const nextType = resolveSaleType(dto, sale.sale_type);
+      if (nextType !== sale.sale_type) await this.applySaleType(tx, id, nextType);
     }
     return tx.sale.update({
       where: { id },
@@ -1086,14 +1097,21 @@ export class SalesService {
     };
   }
 
-  /** Confirm/clear greenfield (PROPOSED §17.2). Allowed only before the sale enters a pay run. */
+  /**
+   * Set the sale type (or, for older clients, confirm/clear greenfield). Allowed only before the sale
+   * enters a pay run, at any age (unlike the 5-day edit window).
+   */
   async setGreenfield(id: string, dto: SetGreenfieldDto, user: AuthUser) {
     const sale = await this.loadScoped(id, user);
     if (sale.status !== 'entered' && sale.status !== 'validated') {
       throw new ConflictException('greenfield can only be set before the sale enters a pay run');
     }
+    if (dto.sale_type === undefined && dto.is_greenfield === undefined) {
+      throw new DomainError('SALE_TYPE_REQUIRED', 'Choose a sale type.');
+    }
+    const nextType = resolveSaleType(dto, sale.sale_type);
     const updated = await this.prisma.$transaction(async (tx) => {
-      await this.applyGreenfield(tx, id, dto.is_greenfield);
+      await this.applySaleType(tx, id, nextType);
       return tx.sale.findUniqueOrThrow({ where: { id }, include: SALE_INCLUDE });
     });
     await this.audit.log({
@@ -1101,7 +1119,8 @@ export class SalesService {
       entityType: 'sales',
       entityId: id,
       action: 'greenfield',
-      after: { is_greenfield: dto.is_greenfield },
+      before: { sale_type: sale.sale_type, is_greenfield: sale.is_greenfield },
+      after: { sale_type: nextType, is_greenfield: greenfieldOf(nextType) },
     });
     return updated;
   }
@@ -1358,13 +1377,17 @@ export class SalesService {
 
   // ── internals ─────────────────────────────────────────────────────────────────────────────────
 
-  /** Set greenfield on a sale and recompute counts_toward_tally on its internet items. */
-  private async applyGreenfield(
+  /**
+   * Set the sale type, its derived greenfield flag (one write, so they never disagree), and recompute
+   * counts_toward_tally on its internet items. — #9
+   */
+  private async applySaleType(
     tx: Prisma.TransactionClient,
     saleId: string,
-    isGreenfield: boolean,
+    saleType: SaleTypeKey,
   ): Promise<void> {
-    await tx.sale.update({ where: { id: saleId }, data: { is_greenfield: isGreenfield } });
+    const isGreenfield = greenfieldOf(saleType);
+    await tx.sale.update({ where: { id: saleId }, data: { sale_type: saleType, is_greenfield: isGreenfield } });
     // Only internet items are affected; greenfield_internet/tv/home_phone are always false.
     await tx.saleItem.updateMany({
       where: { sale_id: saleId, product_type: 'internet' },

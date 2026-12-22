@@ -13,7 +13,7 @@ import { dateOnly } from '../../../common/effective-dating';
 import { saleCodeBase, withSuffix } from '../../sales/sale-id.logic';
 import { isTrue, normCode } from '../clean.logic';
 import { RawRow } from '../mapping.logic';
-import { splitProductTypes } from '../matching.logic';
+import { repUpdatePlan, splitProductTypes } from '../matching.logic';
 
 const text = (row: RawRow, key: string): string | null => {
   const v = row[key];
@@ -60,7 +60,34 @@ export async function applyProduct(tx: Prisma.TransactionClient, mapped: RawRow,
 }
 
 // ── Reps (created; rep_code never reused, #11 — the classifier rejects an existing code) ──
-export async function applyRep(tx: Prisma.TransactionClient, mapped: RawRow, importerUserId: string): Promise<string> {
+export async function applyRep(
+  tx: Prisma.TransactionClient,
+  mapped: RawRow,
+  importerUserId: string,
+  /** The existing rep the review matched (2026-12-12): UPDATE it, never create a second copy of the person. */
+  matchedRepId?: string | null,
+): Promise<string> {
+  if (matchedRepId) {
+    const rep = await tx.rep.findUnique({
+      where: { id: matchedRepId },
+      select: { id: true, rep_code: true, external_code: true, full_name: true, hire_date: true, status: true },
+    });
+    if (!rep) throw new DomainError('IMPORT_REP_NOT_FOUND', 'the rep this row matched no longer exists. Re-check the import.');
+    // The SAME plan the review showed (pure), so what is written is exactly what was listed. Rep code never changes (#11).
+    const { data } = repUpdatePlan({ ...rep, hire_date: rep.hire_date.toISOString().slice(0, 10) }, mapped);
+    if (Object.keys(data).length > 0) {
+      await tx.rep.update({
+        where: { id: rep.id },
+        data: {
+          ...(data.full_name ? { full_name: data.full_name } : {}),
+          ...(data.hire_date ? { hire_date: dateOnly(data.hire_date) } : {}),
+          ...(data.status ? { status: data.status } : {}),
+          ...(data.external_code ? { external_code: data.external_code } : {}),
+        },
+      });
+    }
+    return rep.id;
+  }
   const code = normCode(mapped.rep_code)!;
   const rep = await tx.rep.create({
     data: {

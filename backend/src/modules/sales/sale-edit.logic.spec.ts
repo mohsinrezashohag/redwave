@@ -33,6 +33,7 @@ describe('diffSaleChanges', () => {
     customer_phone: null,
     activation_date: new Date('2026-11-12T00:00:00.000Z'),
     is_greenfield: false,
+    sale_type: 'regular' as const,
     product_ids: ['p1', 'p2'],
   };
 
@@ -58,11 +59,30 @@ describe('diffSaleChanges', () => {
 describe('customer phone in an edit (2026-11-28)', () => {
   const current = {
     customer_name: 'Jane Doe', customer_first_name: null, customer_last_name: null, street: '1 St', city: 'Town',
-    province_state: 'MB', postal_code: 'R0R0R0', customer_phone: null, activation_date: null, is_greenfield: false, product_ids: ['p1'],
+    province_state: 'MB', postal_code: 'R0R0R0', customer_phone: null, activation_date: null, is_greenfield: false, sale_type: 'regular' as const, product_ids: ['p1'],
   };
   it('adds, keeps and clears a phone like the other optional fields', () => {
     expect(diffSaleChanges(current, { customer_phone: '(780) 581-7603' })).toEqual({ customer_phone: '(780) 581-7603' });
     expect(diffSaleChanges({ ...current, customer_phone: '555' }, { customer_phone: '555' })).toEqual({});
     expect(diffSaleChanges({ ...current, customer_phone: '555' }, { customer_phone: '' })).toEqual({ customer_phone: null });
+  });
+});
+
+describe('sale type in an edit (2026-12-23)', () => {
+  const current = {
+    customer_name: 'Jane Doe', customer_first_name: null, customer_last_name: null, street: '1 St', city: 'Town',
+    province_state: 'MB', postal_code: 'R0R0R0', customer_phone: null, activation_date: null,
+    is_greenfield: false, sale_type: 'regular' as const, product_ids: ['p1'],
+  };
+  it('records a changed type, and nothing when it is the same', () => {
+    expect(diffSaleChanges(current, { sale_type: 'mdu' })).toEqual({ sale_type: 'mdu' });
+    expect(diffSaleChanges(current, { sale_type: 'regular' })).toEqual({});
+  });
+  it('turns the legacy greenfield boolean into a type', () => {
+    expect(diffSaleChanges(current, { is_greenfield: true })).toEqual({ sale_type: 'greenfield' });
+    const gf = { ...current, is_greenfield: true, sale_type: 'greenfield' as const };
+    expect(diffSaleChanges(gf, { is_greenfield: false })).toEqual({ sale_type: 'regular' });
+    // clearing greenfield never wipes a different type
+    expect(diffSaleChanges({ ...current, sale_type: 'fttn' as const }, { is_greenfield: false })).toEqual({});
   });
 });

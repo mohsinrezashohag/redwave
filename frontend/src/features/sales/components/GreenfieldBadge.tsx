@@ -1,9 +1,10 @@
 /**
- * Greenfield indicator — a clear GREEN badge when the sale is flagged greenfield, else a muted "Standard"
- * badge so the state reads at a glance across the sales list, detail, and the validation queue.
+ * Sale type indicator: a GREEN badge for Greenfield (the one type that changes the rep pay, #9), a muted
+ * badge with the type's name otherwise, so it reads at a glance on the sales list and the detail page.
  */
 import { Badge } from '../../../components/ui';
+import { saleTypeLabel, type SaleType } from '../saleType';
 
-export function GreenfieldBadge({ on }: { on: boolean }) {
-  return on ? <Badge tone="success">Greenfield</Badge> : <Badge tone="muted">Standard</Badge>;
+export function SaleTypeBadge({ type }: { type: SaleType }) {
+  return <Badge tone={type === 'greenfield' ? 'success' : 'muted'}>{saleTypeLabel(type)}</Badge>;
 }

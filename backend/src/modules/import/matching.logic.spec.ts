@@ -6,6 +6,8 @@ import {
   splitProductTypes,
   classifyProductRow,
   classifyRepRow,
+  ExistingRep,
+  repUpdatePlan,
   classifySalesRow,
   ACCEPTED_DUPLICATE_ISSUE,
   dateIssue,
@@ -68,23 +70,60 @@ describe('classifyClientRow / classifyProductRow / classifyRepRow', () => {
     expect(classifyRepRow(row, { codeExists: true }).match_status).toBe('error'); // reuse rejected
   });
 
-  // Every collision the reps table refuses at commit is a row message before commit (2026-12-12: a 63-rep
-  // file failed whole with "An unexpected error occurred").
-  it('rep: a repeated or taken code or partner code is a row error naming the other rep', () => {
-    const row = { rep_code: 'RW900', full_name: 'Shadman Absar', hire_date: '2026-01-01', external_code: 'REDWAVE90' };
-    expect(classifyRepRow(row, { codeExists: false, codeRepeatedInFile: true }).issue).toBe(
-      'Rep: "RW900" appears on more than one row of this file. Keep one row per rep, or give each rep its own code.',
+  // A reps file that lists people already in the system UPDATES them (2026-12-12): the 63-rep file had every
+  // rep under a new code (RW-D-0032) with their existing code as the partner code (REDWAVE32).
+  const chukwuemeka: ExistingRep = {
+    id: 'rep-32',
+    rep_code: 'REDWAVE32',
+    external_code: null,
+    full_name: 'Chukwuemeka John Ishiekwene',
+    hire_date: '2026-01-01',
+    status: 'active',
+  };
+  const row24 = {
+    rep_code: 'RW-D-0032',
+    external_code: 'REDWAVE32',
+    full_name: 'Chukwuemeka John Ishiekwene',
+    hire_date: '2026-05-24',
+    status: 'terminated',
+  };
+
+  it('rep: an existing person is matched and updated, listing every change; the rep code never changes', () => {
+    const c = classifyRepRow(row24, { existing: chukwuemeka });
+    expect(c.match_status).toBe('matched');
+    expect(c.matched_entity_id).toBe('rep-32');
+    expect(c.issue).toBe(
+      'Already in the system as Chukwuemeka John Ishiekwene (REDWAVE32). Will update: Hire date 2026-01-01 → 2026-05-24; Status active → TERMINATED. The rep code stays REDWAVE32; rep codes never change.',
     );
-    expect(classifyRepRow(row, { codeExists: false, partnerCodeTakenBy: 'Asif Khan (RW034)' }).issue).toBe(
-      'Partner code: "REDWAVE90" is already used by Asif Khan (RW034). Leave the partner code empty, or fix it.',
+  });
+
+  it('repUpdatePlan: only real changes, empty cells change nothing, a partner code equal to the rep code is not stored', () => {
+    expect(repUpdatePlan(chukwuemeka, { full_name: 'Chukwuemeka John Ishiekwene', hire_date: '2026-01-01' })).toEqual({ data: {}, changes: [] });
+    expect(repUpdatePlan(chukwuemeka, row24).data).toEqual({ hire_date: '2026-05-24', status: 'terminated' });
+    expect(repUpdatePlan(chukwuemeka, { external_code: 'REDWAVE99' }).data).toEqual({ external_code: 'REDWAVE99' });
+  });
+
+  it('rep: nothing to change still matches, with a note', () => {
+    const c = classifyRepRow({ ...row24, hire_date: '2026-01-01', status: 'active' }, { existing: chukwuemeka });
+    expect(c.match_status).toBe('matched');
+    expect(c.issue).toMatch(/Nothing to change\./);
+  });
+
+  it('rep: the same code on a DIFFERENT person is a conflict, never an update', () => {
+    const c = classifyRepRow({ ...row24, full_name: 'Someone Else' }, { existing: chukwuemeka });
+    expect(c.match_status).toBe('error');
+    expect(c.issue).toBe(
+      'Partner code: "REDWAVE32" belongs to Chukwuemeka John Ishiekwene (REDWAVE32), but this row is "Someone Else". Check the code and the name, or leave the code empty if this is a different person.',
     );
-    expect(classifyRepRow(row, { codeExists: false, partnerCodeRepeatedInFile: true }).match_status).toBe('error');
-    expect(classifyRepRow(row, { codeExists: false, codeIsPartnerCodeOf: 'Asif Khan (RW034)' }).issue).toMatch(
-      /^Rep: "RW900" is already the partner code of Asif Khan \(RW034\)/,
+    // Name matching ignores case, accents and spacing.
+    expect(classifyRepRow({ ...row24, full_name: 'chukwuemeka  JOHN ishiekwène' }, { existing: chukwuemeka }).match_status).toBe('matched');
+  });
+
+  it('rep: two rows about one rep, or codes pointing at two reps, are row errors', () => {
+    expect(classifyRepRow(row24, { existing: chukwuemeka, repeatedInFile: 'rep_code' }).issue).toBe(
+      'Rep: "RW-D-0032" appears on more than one row of this file. Keep one row per rep, or skip the extra rows.',
     );
-    // No partner code on the row: the partner checks never fire.
-    const plain = { rep_code: 'RW901', full_name: 'New Rep', hire_date: '2026-01-01' };
-    expect(classifyRepRow(plain, { codeExists: false, partnerCodeTakenBy: 'X', partnerCodeRepeatedInFile: true }).match_status).toBe('matched');
+    expect(classifyRepRow(row24, { twoReps: 'A (RW1) and B (RW2)' }).issue).toMatch(/belong to two different reps \(A \(RW1\) and B \(RW2\)\)/);
   });
 });
 

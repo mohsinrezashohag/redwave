@@ -362,7 +362,7 @@ describe('SalesService.setGreenfield (two-step; recomputes counts)', () => {
     await service.setGreenfield('s1', { is_greenfield: true }, authUser(null));
 
     expect(tx.sale.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { is_greenfield: true } }),
+      expect.objectContaining({ data: { sale_type: 'greenfield', is_greenfield: true } }),
     );
     expect(tx.saleItem.updateMany).toHaveBeenCalledWith({
       where: { sale_id: 's1', product_type: 'internet' },

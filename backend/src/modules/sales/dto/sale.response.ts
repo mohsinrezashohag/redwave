@@ -7,6 +7,7 @@
  * Nullable/enum/nested fields carry an EXPLICIT `type`/`enum` so swagger reflection never degrades them
  * to `Record<string, never>` (the documented quirk). — CLAUDE §13
  */
+import { SALE_TYPES, type SaleTypeKey } from '../sale-type.logic';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { SaleItemStatus, SaleStatus } from '@prisma/client';
 import { PageMetaResponse } from '../../../common/pagination/page.response';
@@ -171,8 +172,11 @@ export class SaleResponse {
   @ApiProperty({ type: String, nullable: true })
   mpu_id!: string | null;
 
-  @ApiProperty()
+  @ApiProperty({ description: 'Derived from sale_type (true only for greenfield). The pay run reads it (#9).' })
   is_greenfield!: boolean;
+
+  @ApiProperty({ enum: SALE_TYPES, description: 'Regular / Greenfield / MDU / FTTN / Walleye / Drop permit.' })
+  sale_type!: SaleTypeKey;
 
   @ApiProperty({ enum: SaleStatus })
   status!: SaleStatus;

@@ -23,7 +23,7 @@ import { productTypeLabel } from '../../../lib/format/productType';
 import { DataState } from '../../../components/data/DataState';
 import { useClients, useSaleQuery } from '../api/useSales';
 import { useDeleteSale, useSetGreenfield, useValidateSale } from '../api/useSaleMutations';
-import { GreenfieldBadge } from './GreenfieldBadge';
+import { SaleTypeBadge } from './GreenfieldBadge';
 import { CompleteMissingModal } from './CompleteMissingModal';
 import { DuplicateBadge } from './DuplicateBadge';
 import { duplicateReasonText, isHeldDuplicate, useCanEditSale } from '../saleGates';
@@ -231,9 +231,9 @@ export function SaleDetailView({ id }: { id: string }) {
                 <dd className="mono">{sale.mpu_id ?? '—'}</dd>
                 <dt>Activation date</dt>
                 <dd className="mono">{displayDate(sale.activation_date)}</dd>
-                <dt>Greenfield</dt>
+                <dt>Sale type</dt>
                 <dd>
-                  <GreenfieldBadge on={sale.is_greenfield} />
+                  <SaleTypeBadge type={sale.sale_type} />
                 </dd>
                 <dt>Pay period</dt>
                 <dd>

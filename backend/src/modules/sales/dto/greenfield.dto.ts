@@ -1,14 +1,22 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsBoolean } from 'class-validator';
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { IsBoolean, IsIn, IsOptional } from 'class-validator';
+import { SALE_TYPES, type SaleTypeKey } from '../sale-type.logic';
 
 /**
- * Confirm or clear the greenfield flag (PROPOSED two-step, SRS §17.2). Recomputes counts_toward_tally
- * on the sale's internet items. Allowed only before the sale enters a pay run.
+ * Set a sale's type before it enters a pay run (any age). `sale_type` is the dropdown (2026-12-23);
+ * the older `is_greenfield` boolean still works (true → greenfield, false → back to regular). One of
+ * the two is required. Recomputes counts_toward_tally on the internet items.
  */
 export class SetGreenfieldDto {
-  @ApiProperty({
-    description: 'true = confirmed greenfield (internet excluded from tally); false = cleared.',
+  @ApiPropertyOptional({ enum: SALE_TYPES, description: 'The sale type. Wins over is_greenfield.' })
+  @IsOptional()
+  @IsIn(SALE_TYPES)
+  sale_type?: SaleTypeKey;
+
+  @ApiPropertyOptional({
+    description: 'Legacy: true = greenfield, false = clear greenfield (back to regular).',
   })
+  @IsOptional()
   @IsBoolean()
-  is_greenfield!: boolean;
+  is_greenfield?: boolean;
 }

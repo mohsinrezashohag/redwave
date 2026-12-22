@@ -8,6 +8,7 @@
  *  - Only a sale that is not frozen may be edited: `entered` or `validated`. Once it is in a pay run, paid,
  *    clawed back, historical or deleted, it never is (#2 snapshots; the pay run reads it).
  */
+import { resolveSaleType, type SaleTypeKey } from './sale-type.logic';
 import { todayInWinnipeg } from '../../common/timezone';
 
 export const EDIT_WINDOW_DAYS = 5;
@@ -57,6 +58,7 @@ export interface SaleChanges {
   customer_phone?: string | null;
   activation_date?: string | null;
   is_greenfield?: boolean;
+  sale_type?: SaleTypeKey;
   items?: string[];
 }
 
@@ -71,6 +73,7 @@ export interface SaleSnapshotForDiff {
   customer_phone: string | null;
   activation_date: Date | null;
   is_greenfield: boolean;
+  sale_type: SaleTypeKey;
   product_ids: string[];
 }
 
@@ -85,6 +88,7 @@ export interface SaleEditInput {
   customer_phone?: string;
   activation_date?: string;
   is_greenfield?: boolean;
+  sale_type?: SaleTypeKey;
   items?: { product_id: string }[];
 }
 
@@ -124,8 +128,10 @@ export function diffSaleChanges(current: SaleSnapshotForDiff, input: SaleEditInp
     const cur = current.activation_date ? current.activation_date.toISOString().slice(0, 10) : null;
     if (next !== cur) out.activation_date = next;
   }
-  if (input.is_greenfield !== undefined && input.is_greenfield !== current.is_greenfield) {
-    out.is_greenfield = input.is_greenfield;
+  // The sale type (the legacy is_greenfield boolean resolves to one); greenfield follows it. — #9
+  if (input.sale_type !== undefined || input.is_greenfield !== undefined) {
+    const nextType = resolveSaleType(input, current.sale_type);
+    if (nextType !== current.sale_type) out.sale_type = nextType;
   }
   if (input.items !== undefined) {
     const ids = [...new Set(input.items.map((i) => i.product_id))];

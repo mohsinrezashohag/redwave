@@ -119,6 +119,7 @@ export const TARGET_FIELDS: Record<string, TargetField[]> = {
     { field: 'mpu_id', type: 'text', required: false, label: 'MPU ID', aliases: ['mpu', 'mpu id', 'house id', 'unit id'], example: 'MPU-1042', dict: 'Client house/unit identifier (also disambiguates the Sale ID).' },
     { field: 'customer_phone', type: 'text', required: false, label: 'Phone', aliases: ['phone', 'customer phone', 'phone number', 'contact phone', 'cell'], example: '(780) 581-7603', dict: 'Optional. The customer’s contact phone, kept as written.' },
     { field: 'is_greenfield', type: 'bool', required: false, label: 'Greenfield', aliases: ['greenfield', 'is greenfield', 'gf'], example: 'false', dict: 'true/false (Yes/Y/1 also accepted). Greenfield internet is paid its own greenfield rate (#9).' },
+    { field: 'sale_type', type: 'text', required: false, label: 'Sale type', aliases: ['sale type', 'type of sale', 'build type', 'install type', 'installation type', 'sale category'], example: 'Regular', dict: 'Optional. Regular (default), Greenfield, MDU, FTTN, Walleye or Drop permit. Wins over the Greenfield column. Only Greenfield changes the rep pay (#9); anything else unknown is imported as Regular with a warning.' },
     { field: 'status', type: 'text', required: false, label: 'Status', aliases: ['status', 'state', 'validated'], example: 'entered', dict: 'Optional. Since 2026-11-28 every clean sale is validated at import; a possible duplicate waits for review.' },
   ],
 
