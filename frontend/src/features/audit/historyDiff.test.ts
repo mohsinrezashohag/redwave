@@ -53,3 +53,19 @@ describe('labels and values', () => {
     expect(formatValue('Edmonton')).toBe('Edmonton');
   });
 });
+
+describe('names instead of ids (2026-12-23)', () => {
+  const rep = '11111111-1111-4111-8111-111111111111';
+  const gone = '99999999-9999-4999-8999-999999999999';
+  it('shows a named id under a plain label, and leaves out an id with no name', () => {
+    expect(describeChanges(null, { rep_id: rep, client_id: gone, sale_type: 'mdu' }, { [rep]: 'Jane Doe (REDWAVE32)' })).toEqual([
+      { field: 'Rep', before: null, after: 'Jane Doe (REDWAVE32)' },
+      { field: 'Sale type', before: null, after: 'MDU' },
+    ]);
+  });
+  it('names the sale type values properly', () => {
+    expect(describeChanges({ sale_type: 'drop_permit' }, { sale_type: 'fttn' })).toEqual([
+      { field: 'Sale type', before: 'Drop permit', after: 'FTTN' },
+    ]);
+  });
+});

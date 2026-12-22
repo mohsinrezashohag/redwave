@@ -1,11 +1,12 @@
 /**
  * AuditLogPage — the Super-Admin audit view (audit:view). A filterable, paginated DataTable over the
- * append-only audit_log; a row opens a drawer showing before → after. The data is read-only (no mutations).
+ * append-only audit_log; a row opens a drawer showing the changes in plain words, ids as names (no raw JSON
+ * since 2026-12-23). The data is read-only (no mutations).
  * — arch §security (audit)
  */
 import { Eye, X } from 'lucide-react';
 import { Fragment, useState } from 'react';
-import { Badge, Button, DatePicker, Drawer, FormField, Input, PageHeader, PersonName } from '../../../components/ui';
+import { Badge, Button, DatePicker, Drawer, FormField, Input, PageHeader, PersonName, Select } from '../../../components/ui';
 import { DataTable, type DataColumn } from '../../../components/data/DataTable';
 import { useCan } from '../../../auth/useCan';
 import { isForbidden } from '../../../lib/api/apiError';
@@ -13,7 +14,7 @@ import { AccessDenied } from '../../dashboards/components/AccessDenied';
 import { useAuditTable } from '../api/useAuditLogs';
 import type { AuditFilters, AuditLog, AuditSortKey } from '../audit.types';
 import styles from './audit.module.css';
-import { actionLabel, describeChanges } from '../historyDiff';
+import { ACTION_OPTIONS, ENTITY_OPTIONS, actionLabel, describeChanges, entityLabel } from '../historyDiff';
 
 const when = (iso: string): string => {
   try {
@@ -23,9 +24,7 @@ const when = (iso: string): string => {
   }
 };
 
-const JsonBlock = ({ value }: { value: unknown }) => (
-  <pre className={styles.json}>{value == null ? '—' : JSON.stringify(value, null, 2)}</pre>
-);
+const ALL = '__all__';
 
 export default function AuditLogPage() {
   const canView = useCan('audit:view');
@@ -44,11 +43,11 @@ export default function AuditLogPage() {
     {
       id: 'actor',
       header: 'Actor',
-      render: (r) => (r.actor ? <PersonName name={r.actor.full_name} photoUrl={r.actor.avatar_url} /> : r.user_id.slice(0, 8)),
+      render: (r) => (r.actor ? <PersonName name={r.actor.full_name} photoUrl={r.actor.avatar_url} /> : 'System'),
     },
     { id: 'action', header: 'Action', sortKey: 'action', render: (r) => <Badge tone="neutral">{actionLabel(r.action)}</Badge> },
-    { id: 'entity_type', header: 'Entity', sortKey: 'entity_type', render: (r) => r.entity_type },
-    { id: 'entity_id', header: 'Record', render: (r) => <span className="mono">{r.entity_id.slice(0, 8)}</span> },
+    { id: 'entity_type', header: 'Type', sortKey: 'entity_type', render: (r) => entityLabel(r.entity_type) },
+    { id: 'entity_id', header: 'Record', render: (r) => r.record_label ?? '—' },
     { id: 'ip', header: 'IP', render: (r) => <span className="mono">{r.ip_address ?? '—'}</span> },
   ];
 
@@ -61,13 +60,23 @@ export default function AuditLogPage() {
 
       <div className={styles.filters}>
         <FormField label="Search">
-          <Input placeholder="action or entity…" value={filters.search ?? ''} onChange={(e) => set({ search: e.target.value })} />
+          <Input placeholder="Search…" value={filters.search ?? ''} onChange={(e) => set({ search: e.target.value })} />
         </FormField>
-        <FormField label="Entity type">
-          <Input placeholder="e.g. pay_runs" value={filters.entity_type ?? ''} onChange={(e) => set({ entity_type: e.target.value })} />
+        <FormField label="Type">
+          <Select
+            options={[{ value: ALL, label: 'All types' }, ...ENTITY_OPTIONS]}
+            value={filters.entity_type || ALL}
+            onValueChange={(v) => set({ entity_type: v === ALL ? undefined : v })}
+            aria-label="Type"
+          />
         </FormField>
         <FormField label="Action">
-          <Input placeholder="e.g. finalize" value={filters.action ?? ''} onChange={(e) => set({ action: e.target.value })} />
+          <Select
+            options={[{ value: ALL, label: 'All actions' }, ...ACTION_OPTIONS]}
+            value={filters.action || ALL}
+            onValueChange={(v) => set({ action: v === ALL ? undefined : v })}
+            aria-label="Action"
+          />
         </FormField>
         <FormField label="From">
           <DatePicker value={filters.date_from ?? ''} onChange={(v) => set({ date_from: v })} />
@@ -110,14 +119,13 @@ export default function AuditLogPage() {
           <div className={styles.detail}>
             <dl className={styles.meta}>
               <dt>When</dt><dd className="mono">{when(detail.created_at)}</dd>
-              <dt>Actor</dt><dd>{detail.actor?.full_name ?? detail.user_id} {detail.actor?.email ? `· ${detail.actor.email}` : ''}</dd>
-              <dt>Action</dt><dd>{actionLabel(detail.action)} <span className="mono">({detail.action})</span></dd>
-              <dt>Entity</dt><dd>{detail.entity_type} · <span className="mono">{detail.entity_id}</span></dd>
+              <dt>Actor</dt><dd>{detail.actor?.full_name ?? 'System'} {detail.actor?.email ? `· ${detail.actor.email}` : ''}</dd>
+              <dt>Action</dt><dd>{actionLabel(detail.action)}</dd>
+              <dt>Record</dt><dd>{entityLabel(detail.entity_type)}{detail.record_label ? ` · ${detail.record_label}` : ''}</dd>
               <dt>IP</dt><dd className="mono">{detail.ip_address ?? '—'}</dd>
             </dl>
-            {/* Readable summary first; the raw JSON below stays for forensic detail. 2026-11-18 */}
             {(() => {
-              const changes = describeChanges(detail.before_json, detail.after_json);
+              const changes = describeChanges(detail.before_json, detail.after_json, detail.names);
               return changes.length > 0 ? (
                 <>
                   <h4 className={styles.diffHead}>Changes</h4>
@@ -130,12 +138,10 @@ export default function AuditLogPage() {
                     ))}
                   </dl>
                 </>
-              ) : null;
+              ) : (
+                <p className={styles.diffHead}>No field changes were recorded for this entry.</p>
+              );
             })()}
-            <h4 className={styles.diffHead}>Before (raw)</h4>
-            <JsonBlock value={detail.before_json} />
-            <h4 className={styles.diffHead}>After (raw)</h4>
-            <JsonBlock value={detail.after_json} />
           </div>
         )}
       </Drawer>

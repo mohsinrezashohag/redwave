@@ -7,6 +7,7 @@
  * classify path staging uses, so what is shown here is exactly what staging will do.
  */
 import { Banner, Card, Select } from '../../../components/ui';
+import { productTypeLabel } from '../../../lib/format/productType';
 import { IssueGroupsBanner } from './IssueGroupsBanner';
 import { FileSummaryBanner } from './FileSummaryBanner';
 import styles from './import.module.css';
@@ -81,7 +82,7 @@ export function PreviewPanel({ preview, onSheetChange, busy }: Props) {
           <ul className={styles.issueGroupList}>
             {preview.product_type_columns.map((c) => (
               <li key={c.column}>
-                <code>{c.column}</code> → <code>{c.key}</code>
+                <strong>{c.column}</strong> → {productTypeLabel(c.key)}
               </li>
             ))}
           </ul>

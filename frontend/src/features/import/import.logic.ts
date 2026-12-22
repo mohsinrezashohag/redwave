@@ -81,7 +81,8 @@ export interface CommitFailure {
 export function commitFailure(err: unknown): CommitFailure {
   const e = (err ?? {}) as { status?: number; message?: string; details?: unknown };
   const details = e.details && typeof e.details === 'object' ? (e.details as Record<string, unknown>) : {};
-  const reference = typeof details.correlationId === 'string' ? details.correlationId : null;
+  // Shown short (8 characters): enough to find the full id in the server log. 2026-12-23
+  const reference = typeof details.correlationId === 'string' ? details.correlationId.slice(0, 8) : null;
   const message = (e.message ?? '').trim();
   const base = { row: null, rows: [], remaining: null, text: message, reference: null };
   if (!e.status || e.status >= 500) return { ...base, kind: 'server', reference };

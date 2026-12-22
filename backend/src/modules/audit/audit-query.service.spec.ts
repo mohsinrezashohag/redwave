@@ -49,3 +49,32 @@ describe('AuditQueryService.buildWhere — filters (arch §security)', () => {
     );
   });
 });
+
+describe('AuditQueryService.list — names instead of ids (2026-12-23)', () => {
+  it('resolves the record and the ids inside before/after to names', async () => {
+    const repId = '11111111-1111-4111-8111-111111111111';
+    const clientId = '22222222-2222-4222-8222-222222222222';
+    const saleId = '33333333-3333-4333-8333-333333333333';
+    const none = jest.fn().mockResolvedValue([]);
+    const prisma = {
+      auditLog: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'a1', entity_id: saleId, before_json: null, after_json: { rep_id: repId, client_id: clientId } },
+        ]),
+        count: jest.fn().mockResolvedValue(1),
+      },
+      $transaction: jest.fn((arr: Promise<unknown>[]) => Promise.all(arr)),
+      rep: { findMany: jest.fn().mockResolvedValue([{ id: repId, full_name: 'Jane Doe', rep_code: 'REDWAVE32' }]) },
+      client: { findMany: jest.fn().mockResolvedValue([{ id: clientId, name: 'RF Now' }]) },
+      product: { findMany: none },
+      user: { findMany: none },
+      sale: { findMany: jest.fn().mockResolvedValue([{ id: saleId, sale_code: '2026-12-24-RF' }]) },
+      role: { findMany: none },
+    };
+    const service = new AuditQueryService(prisma as never);
+    const page = await service.list(Object.assign(new AuditQueryDto(), { page: 1, limit: 20 }));
+    const row = page.data[0] as unknown as { names: Record<string, string>; record_label: string | null };
+    expect(row.record_label).toBe('Sale 2026-12-24-RF');
+    expect(row.names).toEqual({ [saleId]: 'Sale 2026-12-24-RF', [repId]: 'Jane Doe (REDWAVE32)', [clientId]: 'RF Now' });
+  });
+});

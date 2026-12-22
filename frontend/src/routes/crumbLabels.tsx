@@ -24,7 +24,6 @@ import { statementNo } from '../features/billing/billing.logic';
 import type { DynamicKind } from './crumbs';
 import { CrumbTitleContext } from './crumbTitle';
 
-const shortId = (id: string): string => `${id.slice(0, 8)}…`;
 
 /** Render the resolved label, a loading skeleton, or the truncated-id fallback. */
 function Resolved({ label, isLoading, id }: { label: string | undefined | null; isLoading: boolean; id: string }) {
@@ -35,7 +34,9 @@ function Resolved({ label, isLoading, id }: { label: string | undefined | null; 
   }, [label, reportTitle]);
   if (label) return <>{label}</>;
   if (isLoading) return <Skeleton width="72px" height="12px" />;
-  return <>{shortId(id)}</>;
+  // Never an id on screen (2026-12-23): a record that can't be named reads as not found.
+  void id;
+  return <>Not found</>;
 }
 
 function SaleCrumb({ id }: { id: string }) {

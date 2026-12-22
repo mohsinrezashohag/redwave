@@ -320,7 +320,7 @@ describe('ImportService.commit — migration handlers', () => {
     const err = await service.commit('b1', user).catch((e: unknown) => e);
     const body = (err as { getResponse: () => { rows: { row_number: number; issue: string }[] } }).getResponse();
     expect(body.rows[0].row_number).toBe(4);
-    expect(body.rows[0].issue).toMatch(/^This row could not be saved because of an unexpected problem \(reference [0-9a-f-]{36}\)\./);
+    expect(body.rows[0].issue).toMatch(/^This row could not be saved because of an unexpected problem\. .*Reference for support: [0-9a-f]{8}\.$/);
     expect(body.rows[0].issue).not.toContain('socket'); // the internal error is logged, never shown
   });
 

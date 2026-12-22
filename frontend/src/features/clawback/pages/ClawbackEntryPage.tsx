@@ -40,7 +40,7 @@ export default function ClawbackEntryPage() {
     () => new Map((repsQ.data ?? []).map((r) => [r.id, `${r.full_name} (${r.rep_code})`])),
     [repsQ.data],
   );
-  const repLabelById = (repId: string): string => repById.get(repId) ?? `${repId.slice(0, 8)}…`;
+  const repLabelById = (repId: string): string => repById.get(repId) ?? 'Unknown rep';
 
   const clawableSales = useMemo<Sale[]>(() => {
     const merged = [...(paidQ.data ?? []), ...(clawedQ.data ?? [])];

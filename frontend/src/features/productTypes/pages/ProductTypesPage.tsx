@@ -29,7 +29,6 @@ export default function ProductTypesPage() {
   }
 
   const columns: DataColumn<ProductType>[] = [
-    { id: 'key', header: 'Key', render: (t) => <code>{t.key}</code> },
     { id: 'label', header: 'Label', render: (t) => t.label },
     { id: 'behaviour', header: 'Behaviour', render: (t) => <Badge tone={behaviourTone(t.behaviour)}>{behaviourLabel(t.behaviour)}</Badge> },
     {

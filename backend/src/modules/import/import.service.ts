@@ -656,7 +656,7 @@ export class ImportService {
             (err: unknown) => {
               // ANY failure is pinned to its row (a known refusal keeps its reason; anything else gets a support
               // reference). The batch still rolls back whole (#8). — commit-error.logic
-              throw toRowFailure(row.id, row.row_number, err, randomUUID());
+              throw toRowFailure(row.id, row.row_number, err, randomUUID().slice(0, 8)); // short, still found in the log line below
             },
           );
           const held = plan.held.includes(row.id);

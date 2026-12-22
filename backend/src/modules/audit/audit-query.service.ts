@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { buildPage, resolveOrderBy, toSkipTake } from '../../common/pagination/paginate';
 import { AuditQueryDto } from './dto/audit-query.dto';
+import { collectAuditIds, isUuid, namesForRow } from './audit-names.logic';
 
 const SORTABLE = ['created_at', 'action', 'entity_type'] as const;
 
@@ -60,6 +61,35 @@ export class AuditQueryService {
     const actors = rows.flatMap((r) => (r.actor ? [r.actor] : []));
     const urls = this.avatars ? await this.avatars.resolve(actors) : new Map<string, string | null>();
     const withPhotos = rows.map((r) => (r.actor ? { ...r, actor: { ...r.actor, avatar_url: urls.get(r.actor.id) ?? null } } : r));
-    return buildPage(withPhotos, total, page, limit);
+    // Internal ids become names people know, so no screen ever shows an id. 2026-12-23
+    const names = await this.resolveNames(collectAuditIds(rows));
+    const withNames = withPhotos.map((r) => ({
+      ...r,
+      names: namesForRow(r, names),
+      record_label: isUuid(r.entity_id) ? (names.get(r.entity_id.toLowerCase()) ?? null) : null,
+    }));
+    return buildPage(withNames, total, page, limit);
+  }
+
+  /** id → display name across the records an audit row can mention. Unknown ids are simply absent. */
+  private async resolveNames(ids: string[]): Promise<Map<string, string>> {
+    const names = new Map<string, string>();
+    if (ids.length === 0) return names;
+    const where = { id: { in: ids } };
+    const [reps, clients, products, users, sales, roles] = await Promise.all([
+      this.prisma.rep.findMany({ where, select: { id: true, full_name: true, rep_code: true } }),
+      this.prisma.client.findMany({ where, select: { id: true, name: true } }),
+      this.prisma.product.findMany({ where, select: { id: true, name: true } }),
+      this.prisma.user.findMany({ where, select: { id: true, full_name: true } }),
+      this.prisma.sale.findMany({ where, select: { id: true, sale_code: true } }),
+      this.prisma.role.findMany({ where, select: { id: true, name: true } }),
+    ]);
+    for (const r of reps) names.set(r.id, `${r.full_name} (${r.rep_code})`);
+    for (const c of clients) names.set(c.id, c.name);
+    for (const p of products) names.set(p.id, p.name);
+    for (const u of users) if (!names.has(u.id)) names.set(u.id, u.full_name);
+    for (const s of sales) names.set(s.id, `Sale ${s.sale_code}`);
+    for (const r of roles) names.set(r.id, r.name);
+    return names;
   }
 }

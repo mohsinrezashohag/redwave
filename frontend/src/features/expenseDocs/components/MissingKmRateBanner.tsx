@@ -27,7 +27,7 @@ export function MissingKmRateBanner({ missing }: { missing: MissingKmRate[] }) {
       <ul className={styles.missingList}>
         {dates.map((d) => (
           <li key={d}>
-            <code>{displayDate(d)}</code>: no client-bill rate in effect
+            <strong>{displayDate(d)}</strong>: no client-bill rate in effect
           </li>
         ))}
       </ul>

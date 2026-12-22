@@ -102,11 +102,11 @@ describe('RouteBreadcrumbs — route-driven trail', () => {
     expect(screen.getByRole('link', { name: 'Clients & Products' })).toBeTruthy();
   });
 
-  it('falls back to a truncated id when the dynamic fetch fails', async () => {
+  it('shows "Not found", never an id, when the dynamic fetch fails', async () => {
     h.clientImpl = () =>
       Promise.resolve({ data: undefined, error: { error: { message: 'not found' } }, response: { ok: false, status: 404 } });
     renderAt('/admin/clients/abcdef1234567890');
-    expect(await screen.findByText('abcdef12…')).toBeTruthy();
+    expect(await screen.findByText('Not found')).toBeTruthy();
   });
 
   it('renders an UNPERMITTED ancestor as text, not a link (§5 convenience)', () => {
