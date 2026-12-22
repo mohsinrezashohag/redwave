@@ -7,6 +7,7 @@
  * Unlike the HISTORICAL target these are real sales that DO flow into tier / pay run / clawback. No
  * commission is written here: `sale_items` snapshots stay NULL until Pay Run freezes them (#2/#5).
  */
+import { parseSaleType } from '../../sales/sale-type.logic';
 import { foldName } from '../product-name.logic';
 import { IMPORT_WARNINGS_KEY } from '../salvage.logic';
 import { Prisma } from '@prisma/client';
@@ -102,6 +103,8 @@ export async function applyLiveSale(
       mpu_id: text(mapped, 'mpu_id') ?? undefined,
       customer_phone: text(mapped, 'customer_phone') ?? undefined,
       is_greenfield: isTrue(mapped.is_greenfield),
+      // The Sale type column wins over a Greenfield yes/no column (SalesService resolves them). 2026-12-23
+      sale_type: parseSaleType(text(mapped, 'sale_type')) ?? undefined,
       items: productIds.map((product_id) => ({ product_id })),
     },
     user,

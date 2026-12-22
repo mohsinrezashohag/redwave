@@ -28,7 +28,6 @@ import {
   PrivateInput,
   Select,
   SelectWithOther,
-  Switch,
   useToast,
 } from '../../../components/ui';
 import { useAuth } from '../../../auth/useAuth';
@@ -38,6 +37,7 @@ import { todayIso } from '../../../lib/format/date';
 import { productTypeLabel } from '../../../lib/format/productType';
 import { cityOptions, isListedCity, OTHER_CITY, regionOptions, resolveRegion } from '../../../lib/geo/regions';
 import { useProductTypes } from '../../productTypes/api/useProductTypes';
+import { SALE_TYPE_OPTIONS } from '../saleType';
 import { useClientProducts, useClients, useOwnRepCode, useReps } from '../api/useSales';
 import { useCreateSale } from '../api/useSaleMutations';
 import { useEditSale, useRequestSaleEdit } from '../api/useSaleEdits';
@@ -70,7 +70,7 @@ const makeSchema = (requireRep: boolean) =>
       postal_code: z.string().min(1, 'Required').max(20),
       customer_phone: z.string().max(30, 'Use 30 characters or fewer').optional(),
       mpu_id: z.string().max(100).optional(),
-      is_greenfield: z.boolean().optional(),
+      sale_type: z.enum(['regular', 'greenfield', 'mdu', 'fttn', 'walleye', 'drop_permit']),
       product_ids: z.array(z.string().uuid()).min(1, 'Select at least one product'),
     })
     .superRefine((v, ctx) => {
@@ -102,7 +102,7 @@ function defaultsFor(sale: Sale | undefined, selfRepId: string | null): FormValu
       postal_code: '',
       customer_phone: '',
       mpu_id: '',
-      is_greenfield: false,
+      sale_type: 'regular',
       product_ids: [],
     };
   }
@@ -123,7 +123,7 @@ function defaultsFor(sale: Sale | undefined, selfRepId: string | null): FormValu
     postal_code: sale.postal_code,
     customer_phone: sale.customer_phone ?? '',
     mpu_id: sale.mpu_id ?? '',
-    is_greenfield: sale.is_greenfield,
+    sale_type: sale.sale_type ?? 'regular',
     product_ids: sale.sale_items.map((i) => i.product_id),
   };
 }
@@ -145,7 +145,7 @@ function changedFields(sale: Sale, v: FormValues): UpdateSaleBody {
   if (v.postal_code.trim() !== sale.postal_code) body.postal_code = v.postal_code.trim();
   // An emptied phone is sent as '' so the server clears it.
   if ((v.customer_phone ?? '').trim() !== (sale.customer_phone ?? '')) body.customer_phone = (v.customer_phone ?? '').trim();
-  if (!!v.is_greenfield !== sale.is_greenfield) body.is_greenfield = !!v.is_greenfield;
+  if (v.sale_type !== (sale.sale_type ?? 'regular')) body.sale_type = v.sale_type;
   const before = [...sale.sale_items.map((i) => i.product_id)].sort().join(',');
   const after = [...v.product_ids].sort().join(',');
   if (before !== after) body.items = v.product_ids.map((product_id) => ({ product_id }));
@@ -243,7 +243,7 @@ export function SaleForm({ sale }: { sale?: Sale } = {}) {
         postal_code: values.postal_code,
         customer_phone: values.customer_phone?.trim() || undefined,
         mpu_id: values.mpu_id || undefined,
-        is_greenfield: values.is_greenfield || undefined,
+        sale_type: values.sale_type,
         items: values.product_ids.map((product_id) => ({ product_id })),
       },
       {
@@ -463,18 +463,18 @@ export function SaleForm({ sale }: { sale?: Sale } = {}) {
           )}
         </div>
 
-        <Controller
-          control={control}
-          name="is_greenfield"
-          render={({ field }) => (
-            <Switch
-              tone="success"
-              label="Greenfield request (an admin confirms at validation)"
-              checked={!!field.value}
-              onCheckedChange={(c) => field.onChange(c === true)}
-            />
-          )}
-        />
+        {/* Sale type dropdown (2026-12-23). Regular first and preselected; only Greenfield changes the pay. */}
+        <div className={styles.grid}>
+          <Controller
+            control={control}
+            name="sale_type"
+            render={({ field }) => (
+              <FormField label="Sale type" help="Greenfield is paid the greenfield rate. The other types are for reporting.">
+                <Select options={SALE_TYPE_OPTIONS} value={field.value} onValueChange={field.onChange} aria-label="Sale type" />
+              </FormField>
+            )}
+          />
+        </div>
 
         {missingBase && (
           <Banner tone="warning" title="Internet is required">

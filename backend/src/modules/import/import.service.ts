@@ -1297,6 +1297,7 @@ export class ImportService {
         namedProductType: named?.product_type ?? null,
         invalid: invalidFields(r),
         status: str(r, 'status'),
+        saleType: str(r, 'sale_type'),
       });
       // An unknown client leaves no product to match, so the types are cleared (not kept as written).
       r.product_types = salvage.types.length > 0 ? salvage.types.join(',') : cid ? (str(r, 'product_types') ?? null) : null;

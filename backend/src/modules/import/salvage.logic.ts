@@ -10,6 +10,7 @@
  * shown on the sales list and on the commission report, never silent (CLAUDE §1: never underpay a rep).
  */
 import { fieldLabel, quote, rowIssue } from './issue-format.logic';
+import { parseSaleType } from '../sales/sale-type.logic';
 
 /** Where a salvaged row keeps its warnings, so the commit can copy them onto the sale. */
 export const IMPORT_WARNINGS_KEY = '__import_warnings';
@@ -36,6 +37,8 @@ export interface SalvageInput {
   invalid: Record<string, string>;
   /** The status cell, already canonicalised (only entered / validated are known). */
   status: string | null;
+  /** The Sale type cell as written (Regular / Greenfield / MDU / FTTN / Walleye / Drop permit). */
+  saleType?: string | null;
 }
 
 export interface SalvageResult {
@@ -108,6 +111,16 @@ export function salvageLiveRow(input: SalvageInput): SalvageResult {
       field === 'is_greenfield'
         ? rowIssue(field, `${quote(original)} is not a yes/no value, so it was treated as No`, 'Change it on the sale if it was greenfield')
         : rowIssue(field, `${quote(original)} could not be read, so it was left blank`, `Fill in the ${fieldLabel(field).toLowerCase()} on the sale if needed`),
+    );
+  }
+  if (input.saleType && !parseSaleType(input.saleType)) {
+    clear.push('sale_type');
+    warnings.push(
+      rowIssue(
+        'sale_type',
+        `${quote(input.saleType)} is not a known sale type, so it was imported as Regular`,
+        'Use Regular, Greenfield, MDU, FTTN, Walleye or Drop permit, or change it on the sale',
+      ),
     );
   }
   if (input.status && input.status !== 'entered' && input.status !== 'validated') {

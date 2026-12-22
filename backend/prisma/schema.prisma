@@ -121,6 +121,17 @@ enum SaleStatus {
   // commission/leaderboard/clawback), shown only in business aggregations. Set ONLY at import.
 }
 
+/// What kind of install the sale is (Shadman, 2026-12-23). Only `greenfield` changes the pay: it mirrors
+/// `is_greenfield`, which the pay run reads (#9). The others are labels for reporting and export.
+enum SaleType {
+  regular
+  greenfield
+  mdu
+  fttn
+  walleye
+  drop_permit
+}
+
 enum SaleItemStatus {
   active
   cancelled
@@ -949,6 +960,9 @@ model Sale {
   /// nothing missing, or someone checked and dismissed it.
   import_warnings     String[]   @default([])
   mpu_id              String?
+  /// Regular / Greenfield / MDU / FTTN / Walleye / Drop permit. `is_greenfield` is DERIVED from it
+  /// (sale_type = greenfield) and written with it in one update, so the two never disagree.
+  sale_type           SaleType   @default(regular)
   is_greenfield       Boolean
   status              SaleStatus
   validated_by        String?    @db.Uuid

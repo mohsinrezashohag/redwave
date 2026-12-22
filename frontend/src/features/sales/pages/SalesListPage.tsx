@@ -25,6 +25,7 @@ import { useRecordSaleExport } from '../api/useSaleExports';
 import { ExportHistory, ExportStatusLine } from '../components/SalesExportPanel';
 import type { ExportFormat } from '../../../lib/export/exportRows';
 import type { Sale, SaleStatus, SalesFilters } from '../sales.types';
+import { saleTypeLabel } from '../saleType';
 
 const FILTER_KEYS = ['status', 'rep_id', 'client_id', 'date_from', 'date_to', 'search', 'has_import_warnings'] as const;
 
@@ -108,6 +109,7 @@ export default function SalesListPage() {
     { header: 'Total', value: (s) => row(s).total, money: true },
     { header: 'Incentive', value: (s) => row(s).incentive, money: true, pdf: false },
     { header: 'Rate basis', value: (s) => row(s).rate_basis },
+    { header: 'Sale type', value: (s) => saleTypeLabel(s.sale_type) },
     { header: 'Greenfield', value: (s) => yesNo(s.is_greenfield) },
     { header: 'Status', value: (s) => saleStatusLabel(s.status) },
     {

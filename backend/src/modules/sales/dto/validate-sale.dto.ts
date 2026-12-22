@@ -1,5 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsOptional } from 'class-validator';
+import { IsBoolean, IsOptional, IsIn } from 'class-validator';
+import { SALE_TYPES, type SaleTypeKey } from '../sale-type.logic';
 
 /**
  * Validate an Entered sale (entered → validated). Validation is an approval gate and NEVER changes
@@ -13,4 +14,12 @@ export class ValidateSaleDto {
   @IsOptional()
   @IsBoolean()
   is_greenfield?: boolean;
+
+  @ApiPropertyOptional({
+    enum: SALE_TYPES,
+    description: 'Regular (default) / Greenfield / MDU / FTTN / Walleye / Drop permit. Only greenfield changes the pay (#9). Wins over is_greenfield.',
+  })
+  @IsOptional()
+  @IsIn(SALE_TYPES)
+  sale_type?: SaleTypeKey;
 }

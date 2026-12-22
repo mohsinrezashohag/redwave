@@ -17,6 +17,7 @@ const MIDNIGHT = /T00:00:00(\.0+)?(Z|[+-]00:?00)?$/;
 /** Field labels that read badly when generated from the key. */
 const LABELS: Record<string, string> = {
   is_greenfield: 'Greenfield',
+  sale_type: 'Sale type',
   is_personal: 'Personal',
   mpu_id: 'MPU ID',
   sale_code: 'Sale ID',

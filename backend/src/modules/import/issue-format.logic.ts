@@ -38,6 +38,7 @@ const LABELS: Record<string, string> = {
   customer_phone: 'Phone',
   status: 'Status',
   is_greenfield: 'Greenfield',
+  sale_type: 'Sale type',
 };
 
 /** The column name an operator sees for a system field. */

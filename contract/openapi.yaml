@@ -12395,6 +12395,18 @@ components:
           type: boolean
           description: Rep’s greenfield REQUEST at entry; an admin confirms/clears at
             validation.
+        sale_type:
+          type: string
+          enum: &a390
+            - regular
+            - greenfield
+            - mdu
+            - fttn
+            - walleye
+            - drop_permit
+          description: Regular (default) / Greenfield / MDU / FTTN / Walleye / Drop
+            permit. Only greenfield changes the pay (#9). Wins over
+            is_greenfield.
         items:
           description: One or more products on this sale.
           type: array
@@ -12596,6 +12608,12 @@ components:
           nullable: true
         is_greenfield:
           type: boolean
+          description: Derived from sale_type (true only for greenfield). The pay run
+            reads it (#9).
+        sale_type:
+          type: string
+          enum: *a390
+          description: Regular / Greenfield / MDU / FTTN / Walleye / Drop permit.
         status:
           type: string
           enum:
@@ -12700,6 +12718,7 @@ components:
         - customer_phone
         - mpu_id
         - is_greenfield
+        - sale_type
         - status
         - validated_by
         - validated_at
@@ -12800,7 +12819,7 @@ components:
       properties:
         format:
           type: string
-          enum: &a390
+          enum: &a391
             - csv
             - excel
             - pdf
@@ -12829,7 +12848,7 @@ components:
           type: boolean
         format:
           type: string
-          enum: *a390
+          enum: *a391
       required:
         - id
         - generated_at
@@ -12866,7 +12885,7 @@ components:
           example: Super Admin
         format:
           type: string
-          enum: *a390
+          enum: *a391
         filename:
           type: string
         row_count:
@@ -12949,6 +12968,12 @@ components:
           type: boolean
           description: The greenfield flag (recomputes counts_toward_tally on the internet
             item).
+        sale_type:
+          type: string
+          enum: *a390
+          description: Regular (default) / Greenfield / MDU / FTTN / Walleye / Drop
+            permit. Only greenfield changes the pay (#9). Wins over
+            is_greenfield.
         items:
           description: The full new product list (replaces the current one). Same rules as
             entry.
@@ -12962,6 +12987,12 @@ components:
           type: boolean
           description: "Optional: confirm (true) or clear (false) greenfield while
             validating."
+        sale_type:
+          type: string
+          enum: *a390
+          description: Regular (default) / Greenfield / MDU / FTTN / Walleye / Drop
+            permit. Only greenfield changes the pay (#9). Wins over
+            is_greenfield.
     CompleteSaleDto:
       type: object
       properties:
@@ -13090,12 +13121,14 @@ components:
     SetGreenfieldDto:
       type: object
       properties:
+        sale_type:
+          type: string
+          enum: *a390
+          description: The sale type. Wins over is_greenfield.
         is_greenfield:
           type: boolean
-          description: true = confirmed greenfield (internet excluded from tally); false =
-            cleared.
-      required:
-        - is_greenfield
+          description: "Legacy: true = greenfield, false = clear greenfield (back to
+            regular)."
     DeletedSaleResponse:
       type: object
       properties:
@@ -13298,9 +13331,9 @@ components:
             empty string; the UI falls back to the category label.
         field_values:
           type: object
-          additionalProperties: &a391
+          additionalProperties: &a392
             type: string
-          example: &a392
+          example: &a393
             vendor: Tim Hortons
             city: Winnipeg
           description: "Per-type CAPTURE fields as a { key: value } object, keyed by the
@@ -13717,8 +13750,8 @@ components:
             empty string; the UI falls back to the category label.
         field_values:
           type: object
-          additionalProperties: *a391
-          example: *a392
+          additionalProperties: *a392
+          example: *a393
           description: "Per-type CAPTURE fields as a { key: value } object, keyed by the
             category schema (EXP-002a). METADATA ONLY — never summed into the
             amount (#1). Unknown keys are dropped server-side."
@@ -14320,7 +14353,7 @@ components:
           type: string
         kind:
           type: string
-          enum: &a393
+          enum: &a394
             - period
             - range
         display_label:
@@ -14380,7 +14413,7 @@ components:
           format: date-time
         status:
           type: string
-          enum: &a394
+          enum: &a395
             - draft
             - finalized
             - exported
@@ -14520,7 +14553,7 @@ components:
           type: string
         kind:
           type: string
-          enum: *a393
+          enum: *a394
         display_label:
           type: string
           example: "Pay period #6"
@@ -14578,7 +14611,7 @@ components:
           format: date-time
         status:
           type: string
-          enum: *a394
+          enum: *a395
         executed_by:
           type: string
         created_at:
@@ -16675,14 +16708,14 @@ components:
           type: string
         source_type:
           type: string
-          enum: &a395
+          enum: &a396
             - client_report
             - master_migration
             - balance_migration
             - sales_entry
         import_type:
           type: string
-          enum: &a396
+          enum: &a397
             - reps
             - clients
             - products
@@ -16702,7 +16735,7 @@ components:
           nullable: true
         status:
           type: string
-          enum: &a397
+          enum: &a398
             - staged
             - committed
             - failed
@@ -16723,13 +16756,13 @@ components:
           description: Decimal string — operator-provided source total.
         error_summary:
           type: object
-          additionalProperties: &a398
+          additionalProperties: &a399
             type: number
           nullable: true
           description: Counts by classification (matched/unmatched/...).
         applied_mapping:
           type: object
-          additionalProperties: &a399
+          additionalProperties: &a400
             type: string
           nullable: true
           description: "The `{ systemField: sourceColumn }` mapping actually applied to
@@ -17046,10 +17079,10 @@ components:
           type: string
         source_type:
           type: string
-          enum: *a395
+          enum: *a396
         import_type:
           type: string
-          enum: *a396
+          enum: *a397
         client_id:
           type: string
           nullable: true
@@ -17058,7 +17091,7 @@ components:
           nullable: true
         status:
           type: string
-          enum: *a397
+          enum: *a398
         total_rows:
           type: number
           example: 3
@@ -17075,12 +17108,12 @@ components:
           description: Decimal string — operator-provided source total.
         error_summary:
           type: object
-          additionalProperties: *a398
+          additionalProperties: *a399
           nullable: true
           description: Counts by classification (matched/unmatched/...).
         applied_mapping:
           type: object
-          additionalProperties: *a399
+          additionalProperties: *a400
           nullable: true
           description: "The `{ systemField: sourceColumn }` mapping actually applied to
             this batch."
@@ -17128,10 +17161,10 @@ components:
           type: string
         source_type:
           type: string
-          enum: *a395
+          enum: *a396
         import_type:
           type: string
-          enum: *a396
+          enum: *a397
         client_id:
           type: string
           nullable: true
@@ -17140,7 +17173,7 @@ components:
           nullable: true
         status:
           type: string
-          enum: *a397
+          enum: *a398
         total_rows:
           type: number
           example: 3
@@ -17157,12 +17190,12 @@ components:
           description: Decimal string — operator-provided source total.
         error_summary:
           type: object
-          additionalProperties: *a398
+          additionalProperties: *a399
           nullable: true
           description: Counts by classification (matched/unmatched/...).
         applied_mapping:
           type: object
-          additionalProperties: *a399
+          additionalProperties: *a400
           nullable: true
           description: "The `{ systemField: sourceColumn }` mapping actually applied to
             this batch."
@@ -18301,14 +18334,14 @@ components:
           type: string
         report_type:
           type: string
-          enum: &a400
+          enum: &a401
             - business_summary
             - leaderboard
             - payrun_summary
             - expense_summary
         format:
           type: string
-          enum: &a401
+          enum: &a402
             - csv
             - excel
             - pdf
@@ -18334,11 +18367,11 @@ components:
       properties:
         report_type:
           type: string
-          enum: *a400
+          enum: *a401
           description: Which report was generated.
         format:
           type: string
-          enum: *a401
+          enum: *a402
         filename:
           type: string
           maxLength: 200

@@ -125,6 +125,7 @@ const SALES: ReportDefinition = {
     { key: 'hp_rate', label: 'HP rate', money: true },
     { key: 'other_total', label: 'Other', money: true },
     { key: 'total', label: 'Total', money: true },
+    { key: 'sale_type', label: 'Sale type' },
     { key: 'is_greenfield', label: 'Greenfield' },
     { key: 'status', label: 'Status' },
   ],
@@ -262,6 +263,7 @@ export function sampleRow(reportType: ReportType): Record<string, string> {
     has_tv: 'Yes',
     has_home_phone: 'No',
     is_greenfield: 'No',
+    sale_type: 'Regular',
     is_personal: 'No',
   };
   const money: Record<string, string> = {
