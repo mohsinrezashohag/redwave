@@ -1,7 +1,8 @@
 /**
  * historyDiff — turns an audit row's before/after JSON into readable "Field: before → after" changes for the
- * per-record History panel. Pure. Internal ids (uuids) are left out of the readable view: they mean nothing on
- * screen, and the raw JSON stays one click away for an audit. 2026-11-18
+ * per-record History panel and the audit log. Pure. Internal ids (uuids) never reach the screen: the server sends
+ * a `names` map (id → "Jane Doe (REDWAVE32)", "RF Now", "Sale …") and an id it could not name is left out.
+ * 2026-11-18; raw JSON removed 2026-12-23.
  */
 
 export interface HistoryChange {
@@ -17,6 +18,18 @@ const MIDNIGHT = /T00:00:00(\.0+)?(Z|[+-]00:?00)?$/;
 /** Field labels that read badly when generated from the key. */
 const LABELS: Record<string, string> = {
   is_greenfield: 'Greenfield',
+  rep_id: 'Rep',
+  client_id: 'Client',
+  product_id: 'Product',
+  product_ids: 'Products',
+  user_id: 'User',
+  role_id: 'Role',
+  role_ids: 'Roles',
+  sale_id: 'Sale',
+  manager_id: 'Field manager',
+  field_manager_id: 'Field manager',
+  duplicate_of_sale_id: 'Possible duplicate of',
+  entity_key: 'Item',
   sale_type: 'Sale type',
   is_personal: 'Personal',
   mpu_id: 'MPU ID',
@@ -28,6 +41,46 @@ const LABELS: Record<string, string> = {
   sin: 'SIN',
   dob: 'Date of birth',
 };
+
+/** Values that need their proper names, by field ("mdu" → "MDU"). */
+const VALUE_LABELS: Record<string, Record<string, string>> = {
+  sale_type: { regular: 'Regular', greenfield: 'Greenfield', mdu: 'MDU', fttn: 'FTTN', walleye: 'Walleye', drop_permit: 'Drop permit' },
+};
+
+/** Audit entity types (table names) as people say them. */
+const ENTITIES: Record<string, string> = {
+  sales: 'Sale',
+  reps: 'Rep',
+  users: 'User',
+  clients: 'Client',
+  products: 'Product',
+  roles: 'Role',
+  pay_runs: 'Commission report',
+  clawbacks: 'Clawback',
+  expense_items: 'Expense',
+  expense_reports: 'Expense report',
+  client_statements: 'Statement',
+  client_invoices: 'Invoice',
+  documents: 'Document',
+  signature_requests: 'Signature request',
+  import_batches: 'Import',
+  rep_documents: 'Rep document',
+  client_billing_rates: 'Billing rate',
+  commission_flat_rates: 'Rep rate',
+  product_type_catalogue: 'Product type',
+  km_rate_config: 'Km rate',
+  notification_event_settings: 'Notification setting',
+  sale_edit_requests: 'Sale edit request',
+  profile_change_requests: 'Profile change request',
+  auth: 'Sign-in',
+};
+
+/** The entity types offered as a filter, by name. */
+export const ENTITY_OPTIONS = Object.entries(ENTITIES).map(([value, label]) => ({ value, label }));
+
+export function entityLabel(entityType: string): string {
+  return ENTITIES[entityType] ?? fieldLabel(entityType.replace(/s$/, ''));
+}
 
 /** Action verbs as a person would say them. */
 const ACTIONS: Record<string, string> = {
@@ -55,6 +108,9 @@ const words = (v: string): string =>
     .map((w, i) => (w.length <= 2 ? w.toUpperCase() : i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w))
     .join(' ');
 
+/** The actions offered as a filter, by name. */
+export const ACTION_OPTIONS = Object.entries(ACTIONS).map(([value, label]) => ({ value, label }));
+
 export function actionLabel(action: string): string {
   return ACTIONS[action] ?? (action ? words(action.replace(/-/g, '_')) : action);
 }
@@ -65,7 +121,17 @@ export function fieldLabel(key: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** An internal identifier, hidden from the readable view (a business code like mpu_id is not a uuid). */
+/** Ids → names from the server's `names` map; an id it could not name becomes null (left out). */
+function nameIds(value: unknown, names: Record<string, string>): unknown {
+  if (typeof value === 'string' && UUID.test(value)) return names[value.toLowerCase()] ?? names[value] ?? null;
+  if (Array.isArray(value) && value.some((v) => typeof v === 'string' && UUID.test(v))) {
+    const named = value.map((v) => (typeof v === 'string' && UUID.test(v) ? (names[v.toLowerCase()] ?? names[v] ?? null) : v)).filter((v) => v !== null);
+    return named.length > 0 ? named : null;
+  }
+  return value;
+}
+
+/** A reference with nothing to show: an empty id field, or an id no name was found for. */
 function isInternalId(key: string, value: unknown): boolean {
   if (typeof value === 'string' && UUID.test(value)) return true;
   if (Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === 'string' && UUID.test(v))) return true;
@@ -100,15 +166,21 @@ const asRecord = (v: unknown): Record<string, unknown> =>
  * The readable changes between two snapshots. A field present on only one side still shows (a create has
  * only "after"); a field whose readable value did not change is skipped.
  */
-export function describeChanges(before: unknown, after: unknown): HistoryChange[] {
+export function describeChanges(before: unknown, after: unknown, names: Record<string, string> = {}): HistoryChange[] {
   const b = asRecord(before);
   const a = asRecord(after);
   const keys = [...new Set([...Object.keys(b), ...Object.keys(a)])];
   const out: HistoryChange[] = [];
+  const show = (key: string, raw: unknown): string | null => {
+    const labelled = typeof raw === 'string' ? VALUE_LABELS[key]?.[raw] : undefined;
+    return labelled ?? formatValue(nameIds(raw, names));
+  };
   for (const key of keys) {
-    if (isInternalId(key, key in a ? a[key] : b[key])) continue;
-    const from = key in b ? formatValue(b[key]) : null;
-    const to = key in a ? formatValue(a[key]) : null;
+    const bv = key in b ? nameIds(b[key], names) : undefined;
+    const av = key in a ? nameIds(a[key], names) : undefined;
+    if (isInternalId(key, key in a ? av : bv)) continue;
+    const from = key in b ? show(key, b[key]) : null;
+    const to = key in a ? show(key, a[key]) : null;
     if (from === to) continue;
     out.push({ field: fieldLabel(key), before: from, after: to });
   }

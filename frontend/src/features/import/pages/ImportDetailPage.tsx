@@ -115,11 +115,11 @@ export default function ImportDetailPage() {
       <PageHeader
         title={
           <span className={styles.detailHead}>
-            {kind?.label ?? `${batch.source_type} · ${batch.import_type}`}
+            {kind?.label ?? 'Import'}
             <ImportStatusBadge status={batch.status} />
           </span>
         }
-        subtitle={`Batch ${batch.id.slice(0, 8)} · created ${displayDate(batch.created_at)}`}
+        subtitle={`Uploaded ${displayDate(batch.created_at)}`}
         actions={
           <>
             <Button variant="tertiary" leftIcon={<ArrowLeft size={16} />} onClick={() => navigate('/import')}>Imports</Button>

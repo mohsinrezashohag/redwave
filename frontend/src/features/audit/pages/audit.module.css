@@ -44,16 +44,3 @@
   color: var(--text-secondary);
 }
 
-.json {
-  margin: 0;
-  padding: var(--space-3);
-  background: var(--surface-sunken);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-  max-height: 320px;
-  overflow: auto;
-}

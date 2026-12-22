@@ -205,7 +205,7 @@ export default function BillingExportPage() {
             <ul className={styles.unpricedList}>
               {unpriced.map((u) => (
                 <li key={`${u.client_code}-${u.product_name}`}>
-                  {u.client_code}: <code>{u.product_name}</code>, {u.sales} {u.sales === 1 ? 'sale' : 'sales'} (
+                  {u.client_code}: <strong>{u.product_name}</strong>, {u.sales} {u.sales === 1 ? 'sale' : 'sales'} (
                   {u.first_date === u.last_date ? displayDate(u.first_date) : `${displayDate(u.first_date)} to ${displayDate(u.last_date)}`})
                 </li>
               ))}

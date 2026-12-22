@@ -18821,6 +18821,16 @@ components:
         created_at:
           type: string
           format: date-time
+        names:
+          type: object
+          additionalProperties:
+            type: string
+          description: Names for the internal ids this row mentions (rep, client, product,
+            user, sale, role). Unknown ids are absent.
+        record_label:
+          type: string
+          nullable: true
+          description: The record this row is about, by name (e.g. "Sale 2026-12-24-RF").
       required:
         - id
         - user_id
@@ -18832,6 +18842,8 @@ components:
         - after_json
         - ip_address
         - created_at
+        - names
+        - record_label
     AuditLogPageResponse:
       type: object
       properties:

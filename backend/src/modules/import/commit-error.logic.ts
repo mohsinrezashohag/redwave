@@ -58,7 +58,7 @@ export function toRowFailure(rowId: string, rowNumber: number, err: unknown, ref
   return new RowCommitFailure(
     rowId,
     rowNumber,
-    `This row could not be saved because of an unexpected problem (reference ${reference}). Skip this row and commit again to import the others, or send the reference to support.`,
+    `This row could not be saved because of an unexpected problem. Skip this row and commit again to import the others. Reference for support: ${reference}.`,
     err,
   );
 }

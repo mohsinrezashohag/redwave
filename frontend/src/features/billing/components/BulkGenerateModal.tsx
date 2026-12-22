@@ -176,8 +176,8 @@ export function BulkGenerateModal({ open, onClose, periods, presetPeriodId }: Pr
                           <ul className={styles.unpricedList}>
                             {unpriced.map((u, i) => (
                               <li key={`${u.product_id}-${i}`}>
-                                <code>{u.product_name}</code>: no rate effective on{' '}
-                                <code>{displayDate(u.sale_date)}</code>
+                                <strong>{u.product_name}</strong>: no rate effective on{' '}
+                                <strong>{displayDate(u.sale_date)}</strong>
                               </li>
                             ))}
                           </ul>

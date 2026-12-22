@@ -21,16 +21,24 @@ import styles from './productTypes.module.css';
 export type ProductTypeFormState = { mode: 'create' } | { mode: 'edit'; type: ProductType } | null;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The stored identifier, made from the name ("Satellite Internet" → satellite_internet); never typed. */
+const keyFromName = (name: string): string =>
+  name
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40);
 const MONEY = /^\d+(\.\d{1,2})?$/;
 
 const createSchema = z
   .object({
-    key: z
+    label: z
       .string()
       .min(1, 'Required')
-      .max(40)
-      .regex(/^[a-z][a-z0-9_]*$/, 'Lowercase snake_case (start with a letter)'),
-    label: z.string().min(1, 'Required').max(60),
+      .max(60)
+      .refine((v) => /^[a-z]/.test(keyFromName(v)), 'Start the name with a letter'),
     set_rate: z.boolean(),
     amount: z.string().optional(),
     effective_from: z.string().optional(),
@@ -61,7 +69,7 @@ function CreateForm({ onClose }: { onClose: () => void }) {
   const create = useCreateProductType();
   const { control, register, handleSubmit, watch, formState } = useForm<CreateValues>({
     resolver: zodResolver(createSchema),
-    defaultValues: { key: '', label: '', set_rate: false, amount: '', effective_from: '' },
+    defaultValues: { label: '', set_rate: false, amount: '', effective_from: '' },
   });
   useModalDirty(formState.isDirty); // closing with unsaved edits asks first
   const errors = formState.errors;
@@ -70,7 +78,7 @@ function CreateForm({ onClose }: { onClose: () => void }) {
   const onSubmit = (v: CreateValues) =>
     create.mutate(
       {
-        key: v.key,
+        key: keyFromName(v.label),
         label: v.label,
         initial_flat_rate: v.set_rate ? { amount: v.amount!, effective_from: v.effective_from! } : undefined,
       },
@@ -83,10 +91,7 @@ function CreateForm({ onClose }: { onClose: () => void }) {
         A new type is an add-on: it is billable and paid its own rep rate, but it is not an internet base and
         not greenfield. Those behaviours are reserved for the core types and can’t be changed.
       </Banner>
-      <FormField label="Key" required error={errors.key?.message} help="Immutable identifier, e.g. satellite.">
-        <Input {...register('key')} placeholder="satellite" />
-      </FormField>
-      <FormField label="Label" required error={errors.label?.message}>
+      <FormField label="Name" required error={errors.label?.message} help="The name can be changed later.">
         <Input {...register('label')} placeholder="Satellite Internet" />
       </FormField>
 
@@ -149,14 +154,13 @@ function EditForm({ type, onClose }: { type: ProductType; onClose: () => void })
 
   return (
     <form className={styles.form} onSubmit={handleSubmit(onSubmit)} noValidate>
-      <FormField label="Key" help="Set when the type is created and can’t be changed.">
+      <FormField label="Kind" help="Set when the type is created and can’t be changed.">
         <span className={styles.readonlyRow}>
-          <Badge tone="neutral">{type.key}</Badge>
           <Badge tone={behaviourTone(type.behaviour)}>{behaviourLabel(type.behaviour)}</Badge>
           {type.is_system && <Badge tone="info">Core</Badge>}
         </span>
       </FormField>
-      <FormField label="Label" required error={formState.errors.label?.message}>
+      <FormField label="Name" required error={formState.errors.label?.message}>
         <Input {...register('label')} />
       </FormField>
       <Controller

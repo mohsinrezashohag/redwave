@@ -57,7 +57,7 @@ export default function ExpenseDetailPage() {
   if (isForbidden(q.error)) return <AccessDenied message="You don’t have access to this expense item." />;
 
   const item = q.data;
-  const repName = (rid: string | null) => (rid ? reps.data?.find((r) => r.id === rid)?.full_name ?? rid.slice(0, 8) : '—');
+  const repName = (rid: string | null) => (rid ? reps.data?.find((r) => r.id === rid)?.full_name ?? 'Unknown rep' : '—');
   const clientName = (cid: string | null) => (cid ? clients.data?.find((c) => c.id === cid)?.name ?? '—' : '—');
 
   const editable = item ? (item.status === 'approved' ? isSuperAdmin || roles.includes('Admin') : canEdit) : false;

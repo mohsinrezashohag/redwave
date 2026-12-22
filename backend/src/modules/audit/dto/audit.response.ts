@@ -45,6 +45,16 @@ export class AuditLogResponse {
 
   @ApiProperty({ type: String, format: 'date-time' })
   created_at!: string;
+
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: { type: 'string' },
+    description: 'Names for the internal ids this row mentions (rep, client, product, user, sale, role). Unknown ids are absent.',
+  })
+  names!: Record<string, string>;
+
+  @ApiProperty({ type: String, nullable: true, description: 'The record this row is about, by name (e.g. "Sale 2026-12-24-RF").' })
+  record_label!: string | null;
 }
 
 export class AuditLogPageResponse {

@@ -86,9 +86,9 @@ export function ChatbotSettingsCard() {
           </datalist>
 
           {q.data && !q.data.api_key_configured && (
-            <Banner tone="warning" title="No API key on the server">
-              Set GEMINI_API_KEY in the backend environment. Until then the assistant stays in basic mode, even
-              when the switch is on.
+            <Banner tone="warning" title="The assistant is not set up yet">
+              Contact your system administrator to connect it. Until then the assistant answers in basic mode,
+              even when the switch is on.
             </Banner>
           )}
 

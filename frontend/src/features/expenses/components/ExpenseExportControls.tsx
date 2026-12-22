@@ -39,7 +39,7 @@ export function ExpenseExportControls({ filters, groupMode, onGroupChange, confi
   const reps = useReps(canViewReps);
   const clients = useClients(canViewClients);
 
-  const repName = (id: string | null) => (id ? reps.data?.find((r) => r.id === id)?.full_name ?? id.slice(0, 8) : '');
+  const repName = (id: string | null) => (id ? reps.data?.find((r) => r.id === id)?.full_name ?? 'Unknown rep' : '');
   const clientName = (id: string | null) => (id ? clients.data?.find((c) => c.id === id)?.name ?? '' : '');
 
   const itemColumns: ExportColumn<ExpenseItem>[] = [

@@ -47,7 +47,7 @@ export function ExpenseItemsTable({ filters, canReview }: { filters: ExpenseFilt
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [toDelete, setToDelete] = useState<ExpenseItem | null>(null);
 
-  const repName = (id: string | null) => (id ? reps.data?.find((r) => r.id === id)?.full_name ?? id.slice(0, 8) : '—');
+  const repName = (id: string | null) => (id ? reps.data?.find((r) => r.id === id)?.full_name ?? 'Unknown rep' : '—');
   const clientName = (id: string | null) => (id ? clients.data?.find((c) => c.id === id)?.name ?? '—' : '—');
 
   const isItemEditable = (it: ExpenseItem) => (it.status === 'approved' ? isSuperAdmin || roles.includes('Admin') : canEdit);

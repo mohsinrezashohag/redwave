@@ -47,8 +47,13 @@ function FailureBanner({ failure }: { failure: CommitFailure }) {
   if (failure.kind === 'server') {
     return (
       <Banner tone="danger" title="Nothing was imported">
-        The server could not finish the commit, so no row was applied. Try again. If it happens again, send this reference
-        to support so the cause can be found: <span className="mono">{failure.reference ?? 'no reference'}</span>.
+        The server could not finish the commit, so no row was applied. Try again. If it happens again, contact support
+        {failure.reference ? (
+          <>
+            {' '}with this reference for support: <strong className="mono">{failure.reference}</strong>
+          </>
+        ) : null}
+        .
       </Banner>
     );
   }

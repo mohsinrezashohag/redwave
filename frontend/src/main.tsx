@@ -14,6 +14,9 @@ import './styles/theme.css';
 import './styles/base.css';
 import App from './App';
 
+// The build commit, for checking which deploy is live (DevTools: <html data-build>). Never shown on screen.
+document.documentElement.dataset.build = __BUILD_SHA__;
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />

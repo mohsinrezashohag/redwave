@@ -49,7 +49,7 @@ export default function KmRatesPage() {
   const del = useDeleteKmRate();
 
   const clientName = (id: string | null) =>
-    id ? clients.data?.find((c) => c.id === id)?.name ?? id.slice(0, 8) : 'All (global)';
+    id ? clients.data?.find((c) => c.id === id)?.name ?? 'Unknown client' : 'All (global)';
 
   const columns: EffectiveColumn<KmRate>[] = useMemo(
     () => [

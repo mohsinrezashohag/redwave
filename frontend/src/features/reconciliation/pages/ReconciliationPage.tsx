@@ -124,7 +124,7 @@ export default function ReconciliationPage() {
                         <TBody>
                           {runTie.data.discrepancies.map((l) => (
                             <TR key={l.rep_id}>
-                              <TD><span className="mono">{l.rep_code ?? l.rep_id.slice(0, 8)}</span></TD>
+                              <TD><span className="mono">{l.rep_code ?? 'Unknown rep'}</span></TD>
                               <TD numeric>{money(l.stored_net)}</TD>
                               <TD numeric>{money(l.recomputed_net)}</TD>
                             </TR>
