@@ -1860,3 +1860,16 @@ model ImportRow {
 
   @@map("import_rows")
 }
+
+// SALES SETTINGS — the singleton org-level sales policy (2026-12-25). `require_manager_validation`: when on,
+// a sale entered by hand waits as `entered` until the rep's manager (or an Admin) validates it; when off, a
+// clean sale is validated on entry (App Review Feedback 2026-11-28). Imports are never held by it. The row is
+// created lazily; no row reads as ON.
+model SalesSetting {
+  id                         String   @id @default(uuid()) @db.Uuid
+  require_manager_validation Boolean  @default(true)
+  updated_by                 String?  @db.Uuid // no FK, like the audit actor
+  updated_at                 DateTime @default(now()) @updatedAt
+
+  @@map("sales_settings")
+}

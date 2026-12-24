@@ -4433,38 +4433,17 @@ paths:
       security: *a153
       summary: Reject an edit request
       tags: *a154
-  /v1/clawbacks:
+  /v1/sales-settings:
     get:
-      description: Requires clawback:view. Scoped; filters status/rep_id/sale_id.
-      operationId: ClawbackController_list_v1
-      parameters:
-        - name: status
-          required: false
-          in: query
-          schema:
-            type: string
-            enum:
-              - pending
-              - applied
-        - name: rep_id
-          required: false
-          in: query
-          schema:
-            type: string
-        - name: sale_id
-          required: false
-          in: query
-          schema:
-            type: string
+      operationId: SalesSettingsController_get_v1
+      parameters: []
       responses:
         "200":
           description: ""
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/ClawbackResponse"
+                $ref: "#/components/schemas/SalesSettingsResponse"
         "400": &a155
           description: Bad Request — validation failed
           content:
@@ -4503,28 +4482,25 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
       security: &a161
         - bearer: []
-      summary: List clawbacks
+      summary: Read the org sales settings (manager validation switch)
       tags: &a162
-        - Clawback
-    post:
-      description: Requires clawback:create. Targets a PAID sale_item; amount defaults
-        to the exact frozen amount (rate + incentive). Flat, per-item, no date
-        math; the snapshot is never edited.
-      operationId: ClawbackController_create_v1
+        - Sales
+    patch:
+      operationId: SalesSettingsController_update_v1
       parameters: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateClawbackDto"
+              $ref: "#/components/schemas/UpdateSalesSettingsDto"
       responses:
-        "201":
+        "200":
           description: ""
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ClawbackResponse"
+                $ref: "#/components/schemas/SalesSettingsResponse"
         "400": *a155
         "401": *a156
         "403": *a157
@@ -4532,16 +4508,29 @@ paths:
         "409": *a159
         "422": *a160
       security: *a161
-      summary: Enter a clawback
+      summary: Turn manager validation of new sales on or off (Super Admin)
       tags: *a162
-  /v1/clawbacks/{id}:
+  /v1/clawbacks:
     get:
-      description: Requires clawback:view (scoped).
-      operationId: ClawbackController_findOne_v1
+      description: Requires clawback:view. Scoped; filters status/rep_id/sale_id.
+      operationId: ClawbackController_list_v1
       parameters:
-        - name: id
-          required: true
-          in: path
+        - name: status
+          required: false
+          in: query
+          schema:
+            type: string
+            enum:
+              - pending
+              - applied
+        - name: rep_id
+          required: false
+          in: query
+          schema:
+            type: string
+        - name: sale_id
+          required: false
+          in: query
           schema:
             type: string
       responses:
@@ -4550,40 +4539,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ClawbackResponse"
-        "400": *a155
-        "401": *a156
-        "403": *a157
-        "404": *a158
-        "409": *a159
-        "422": *a160
-      security: *a161
-      summary: Get a clawback
-      tags: *a162
-  /v1/expense-items:
-    post:
-      description: Requires expenses:create. Item-first — no report wrapper. Any user
-        may submit (own by default). km items compute their amount server-side;
-        non-km items require a receipt per the category config. Each item’s pay
-        period is derived from its own expense_date (same-cycle payout,
-        EXP-009).
-      operationId: ExpenseItemsController_create_v1
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateExpenseItemsDto"
-      responses:
-        "201":
-          description: ""
-          content:
-            application/json:
-              schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/ExpenseItemResponse"
+                  $ref: "#/components/schemas/ClawbackResponse"
         "400": &a163
           description: Bad Request — validation failed
           content:
@@ -4622,8 +4580,127 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
       security: &a169
         - bearer: []
-      summary: Create one or several expense items
+      summary: List clawbacks
       tags: &a170
+        - Clawback
+    post:
+      description: Requires clawback:create. Targets a PAID sale_item; amount defaults
+        to the exact frozen amount (rate + incentive). Flat, per-item, no date
+        math; the snapshot is never edited.
+      operationId: ClawbackController_create_v1
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateClawbackDto"
+      responses:
+        "201":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClawbackResponse"
+        "400": *a163
+        "401": *a164
+        "403": *a165
+        "404": *a166
+        "409": *a167
+        "422": *a168
+      security: *a169
+      summary: Enter a clawback
+      tags: *a170
+  /v1/clawbacks/{id}:
+    get:
+      description: Requires clawback:view (scoped).
+      operationId: ClawbackController_findOne_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClawbackResponse"
+        "400": *a163
+        "401": *a164
+        "403": *a165
+        "404": *a166
+        "409": *a167
+        "422": *a168
+      security: *a169
+      summary: Get a clawback
+      tags: *a170
+  /v1/expense-items:
+    post:
+      description: Requires expenses:create. Item-first — no report wrapper. Any user
+        may submit (own by default). km items compute their amount server-side;
+        non-km items require a receipt per the category config. Each item’s pay
+        period is derived from its own expense_date (same-cycle payout,
+        EXP-009).
+      operationId: ExpenseItemsController_create_v1
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateExpenseItemsDto"
+      responses:
+        "201":
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ExpenseItemResponse"
+        "400": &a171
+          description: Bad Request — validation failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "401": &a172
+          description: Unauthorized — missing/invalid token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "403": &a173
+          description: Forbidden — RBAC denied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "404": &a174
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "409": &a175
+          description: Conflict — invalid state transition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "422": &a176
+          description: Unprocessable Entity — domain rule violated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+      security: &a177
+        - bearer: []
+      summary: Create one or several expense items
+      tags: &a178
         - Expenses
     get:
       description: Requires expenses:view. Paginated + scoped (own/roster/all);
@@ -4719,15 +4796,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExpenseItemPageResponse"
-        "400": *a163
-        "401": *a164
-        "403": *a165
-        "404": *a166
-        "409": *a167
-        "422": *a168
-      security: *a169
+        "400": *a171
+        "401": *a172
+        "403": *a173
+        "404": *a174
+        "409": *a175
+        "422": *a176
+      security: *a177
       summary: List expense items
-      tags: *a170
+      tags: *a178
   /v1/expense-items/validation-summary:
     get:
       description: Requires expenses:view (scoped). Returns the flagged/alert/warning
@@ -4824,15 +4901,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ValidationSummaryResponse"
-        "400": *a163
-        "401": *a164
-        "403": *a165
-        "404": *a166
-        "409": *a167
-        "422": *a168
-      security: *a169
+        "400": *a171
+        "401": *a172
+        "403": *a173
+        "404": *a174
+        "409": *a175
+        "422": *a176
+      security: *a177
       summary: Aggregate Alert/Warning flags across a scoped, filtered set
-      tags: *a170
+      tags: *a178
   /v1/expense-items/bulk-review:
     post:
       description: Requires expenses:approve. Applies one decision (approve | reject |
@@ -4853,15 +4930,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BulkReviewResultResponse"
-        "400": *a163
-        "401": *a164
-        "403": *a165
-        "404": *a166
-        "409": *a167
-        "422": *a168
-      security: *a169
+        "400": *a171
+        "401": *a172
+        "403": *a173
+        "404": *a174
+        "409": *a175
+        "422": *a176
+      security: *a177
       summary: Bulk review expense items
-      tags: *a170
+      tags: *a178
   /v1/expense-items/{id}/receipt-url:
     get:
       description: Requires expenses:view + the SAME item visibility as the detail
@@ -4881,15 +4958,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReceiptUrlResponse"
-        "400": *a163
-        "401": *a164
-        "403": *a165
-        "404": *a166
-        "409": *a167
-        "422": *a168
-      security: *a169
+        "400": *a171
+        "401": *a172
+        "403": *a173
+        "404": *a174
+        "409": *a175
+        "422": *a176
+      security: *a177
       summary: Get an access-controlled URL for the item’s receipt
-      tags: *a170
+      tags: *a178
   /v1/expense-items/{id}:
     get:
       description: Requires expenses:view (scoped).
@@ -4907,15 +4984,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExpenseItemResponse"
-        "400": *a163
-        "401": *a164
-        "403": *a165
-        "404": *a166
-        "409": *a167
-        "422": *a168
-      security: *a169
+        "400": *a171
+        "401": *a172
+        "403": *a173
+        "404": *a174
+        "409": *a175
+        "422": *a176
+      security: *a177
       summary: Get an expense item
-      tags: *a170
+      tags: *a178
     patch:
       description: "Floor: expenses:create; the SERVICE is the real gate (§5) — the
         OWNER may edit while UNAPPROVED, and once APPROVED only an Admin/Super
@@ -4941,15 +5018,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExpenseItemResponse"
-        "400": *a163
-        "401": *a164
-        "403": *a165
-        "404": *a166
-        "409": *a167
-        "422": *a168
-      security: *a169
+        "400": *a171
+        "401": *a172
+        "403": *a173
+        "404": *a174
+        "409": *a175
+        "422": *a176
+      security: *a177
       summary: Edit an expense item
-      tags: *a170
+      tags: *a178
     delete:
       description: "Floor: expenses:create; service gate (§5) — the OWNER (or
         expenses:delete) may remove an UNAPPROVED item; approved items are
@@ -4964,15 +5041,15 @@ paths:
       responses:
         "200":
           description: Deleted.
-        "400": *a163
-        "401": *a164
-        "403": *a165
-        "404": *a166
-        "409": *a167
-        "422": *a168
-      security: *a169
+        "400": *a171
+        "401": *a172
+        "403": *a173
+        "404": *a174
+        "409": *a175
+        "422": *a176
+      security: *a177
       summary: Delete an expense item
-      tags: *a170
+      tags: *a178
   /v1/expense-items/{id}/review:
     post:
       description: Requires expenses:approve. decision = approve | reject | send_back.
@@ -4996,15 +5073,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExpenseItemResponse"
-        "400": *a163
-        "401": *a164
-        "403": *a165
-        "404": *a166
-        "409": *a167
-        "422": *a168
-      security: *a169
+        "400": *a171
+        "401": *a172
+        "403": *a173
+        "404": *a174
+        "409": *a175
+        "422": *a176
+      security: *a177
       summary: Review an expense item
-      tags: *a170
+      tags: *a178
   /v1/expense-reports:
     post:
       description: Requires expenses:create. Names a folder (default week = the
@@ -5024,46 +5101,46 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExpenseReportResponse"
-        "400": &a171
+        "400": &a179
           description: Bad Request — validation failed
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "401": &a172
+        "401": &a180
           description: Unauthorized — missing/invalid token
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "403": &a173
+        "403": &a181
           description: Forbidden — RBAC denied
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "404": &a174
+        "404": &a182
           description: Not Found
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "409": &a175
+        "409": &a183
           description: Conflict — invalid state transition
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "422": &a176
+        "422": &a184
           description: Unprocessable Entity — domain rule violated
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-      security: &a177
+      security: &a185
         - bearer: []
       summary: Create an expense report folder
-      tags: &a178
+      tags: &a186
         - Expenses
     get:
       description: Requires expenses:view. Paginated + scoped (own/roster/all); each
@@ -5122,15 +5199,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExpenseReportPageResponse"
-        "400": *a171
-        "401": *a172
-        "403": *a173
-        "404": *a174
-        "409": *a175
-        "422": *a176
-      security: *a177
+        "400": *a179
+        "401": *a180
+        "403": *a181
+        "404": *a182
+        "409": *a183
+        "422": *a184
+      security: *a185
       summary: List expense report folders
-      tags: *a178
+      tags: *a186
   /v1/expense-reports/{id}:
     get:
       description: Requires expenses:view (scoped). Includes each item + its derived
@@ -5149,15 +5226,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExpenseReportResponse"
-        "400": *a171
-        "401": *a172
-        "403": *a173
-        "404": *a174
-        "409": *a175
-        "422": *a176
-      security: *a177
+        "400": *a179
+        "401": *a180
+        "403": *a181
+        "404": *a182
+        "409": *a183
+        "422": *a184
+      security: *a185
       summary: Get a folder with its items
-      tags: *a178
+      tags: *a186
     patch:
       description: Requires expenses:create + folder ownership (or an editor in scope).
       operationId: ExpenseReportsController_update_v1
@@ -5180,15 +5257,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExpenseReportResponse"
-        "400": *a171
-        "401": *a172
-        "403": *a173
-        "404": *a174
-        "409": *a175
-        "422": *a176
-      security: *a177
+        "400": *a179
+        "401": *a180
+        "403": *a181
+        "404": *a182
+        "409": *a183
+        "422": *a184
+      security: *a185
       summary: Rename a folder / adjust its week
-      tags: *a178
+      tags: *a186
     delete:
       description: Requires expenses:create + ownership. 422 if the folder contains
         any approved item (preserved).
@@ -5202,15 +5279,15 @@ paths:
       responses:
         "200":
           description: Deleted.
-        "400": *a171
-        "401": *a172
-        "403": *a173
-        "404": *a174
-        "409": *a175
-        "422": *a176
-      security: *a177
+        "400": *a179
+        "401": *a180
+        "403": *a181
+        "404": *a182
+        "409": *a183
+        "422": *a184
+      security: *a185
       summary: Delete a folder (cascades its unapproved items)
-      tags: *a178
+      tags: *a186
   /v1/expense-reports/{id}/submit:
     post:
       description: Requires expenses:create + ownership. Transitions the folder’s
@@ -5229,15 +5306,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExpenseReportResponse"
-        "400": *a171
-        "401": *a172
-        "403": *a173
-        "404": *a174
-        "409": *a175
-        "422": *a176
-      security: *a177
+        "400": *a179
+        "401": *a180
+        "403": *a181
+        "404": *a182
+        "409": *a183
+        "422": *a184
+      security: *a185
       summary: Submit the folder for approval
-      tags: *a178
+      tags: *a186
   /v1/expense-reports/{id}/review:
     post:
       description: Requires expenses:approve. Applies one decision
@@ -5264,15 +5341,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExpenseReportResponse"
-        "400": *a171
-        "401": *a172
-        "403": *a173
-        "404": *a174
-        "409": *a175
-        "422": *a176
-      security: *a177
+        "400": *a179
+        "401": *a180
+        "403": *a181
+        "404": *a182
+        "409": *a183
+        "422": *a184
+      security: *a185
       summary: Review the whole folder (bulk over its items)
-      tags: *a178
+      tags: *a186
   /v1/expense-field-configs:
     get:
       description: Requires expenses:view.
@@ -5287,122 +5364,6 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/FieldConfigResponse"
-        "400": &a179
-          description: Bad Request — validation failed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "401": &a180
-          description: Unauthorized — missing/invalid token
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "403": &a181
-          description: Forbidden — RBAC denied
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "404": &a182
-          description: Not Found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "409": &a183
-          description: Conflict — invalid state transition
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "422": &a184
-          description: Unprocessable Entity — domain rule violated
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-      security: &a185
-        - bearer: []
-      summary: List expense category configs
-      tags: &a186
-        - Expenses
-    post:
-      description: Requires expenses:edit. Sets label, requires_receipt, is_active for
-        a category key.
-      operationId: ExpenseFieldConfigsController_create_v1
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateFieldConfigDto"
-      responses:
-        "201":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/FieldConfigResponse"
-        "400": *a179
-        "401": *a180
-        "403": *a181
-        "404": *a182
-        "409": *a183
-        "422": *a184
-      security: *a185
-      summary: Add / configure an expense category
-      tags: *a186
-  /v1/expense-field-configs/{key}:
-    patch:
-      description: Requires expenses:edit. The category_key is immutable; sends only
-        the changed properties.
-      operationId: ExpenseFieldConfigsController_update_v1
-      parameters:
-        - name: key
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/UpdateFieldConfigDto"
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/FieldConfigResponse"
-        "400": *a179
-        "401": *a180
-        "403": *a181
-        "404": *a182
-        "409": *a183
-        "422": *a184
-      security: *a185
-      summary: Update an expense category config (label / receipt rule / active /
-        per-type fields / soft cap)
-      tags: *a186
-  /v1/expense-exports:
-    get:
-      description: Requires expenses:view.
-      operationId: ExpenseExportsController_list_v1
-      parameters: []
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/ExpenseExportResponse"
         "400": &a187
           description: Bad Request — validation failed
           content:
@@ -5441,27 +5402,27 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
       security: &a193
         - bearer: []
-      summary: List expense exports
+      summary: List expense category configs
       tags: &a194
         - Expenses
     post:
-      description: Requires expenses:export. Records the request with a stubbed
-        file_url (generation deferred).
-      operationId: ExpenseExportsController_create_v1
+      description: Requires expenses:edit. Sets label, requires_receipt, is_active for
+        a category key.
+      operationId: ExpenseFieldConfigsController_create_v1
       parameters: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateExportDto"
+              $ref: "#/components/schemas/CreateFieldConfigDto"
       responses:
         "201":
           description: ""
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ExpenseExportResponse"
+                $ref: "#/components/schemas/FieldConfigResponse"
         "400": *a187
         "401": *a188
         "403": *a189
@@ -5469,37 +5430,47 @@ paths:
         "409": *a191
         "422": *a192
       security: *a193
-      summary: Generate an expense export
+      summary: Add / configure an expense category
       tags: *a194
-  /v1/km-rates:
-    get:
-      description: Requires km_rates:view. Filter by stream / client / status. Each
-        row carries its server-derived status.
-      operationId: KmRateController_list_v1
+  /v1/expense-field-configs/{key}:
+    patch:
+      description: Requires expenses:edit. The category_key is immutable; sends only
+        the changed properties.
+      operationId: ExpenseFieldConfigsController_update_v1
       parameters:
-        - name: stream
-          required: false
-          in: query
+        - name: key
+          required: true
+          in: path
           schema:
             type: string
-            enum:
-              - rep
-              - client_bill
-        - name: client_id
-          required: false
-          in: query
-          schema:
-            type: string
-        - name: status
-          required: false
-          in: query
-          schema:
-            type: string
-            enum:
-              - current
-              - pending
-              - past
-              - all
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateFieldConfigDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FieldConfigResponse"
+        "400": *a187
+        "401": *a188
+        "403": *a189
+        "404": *a190
+        "409": *a191
+        "422": *a192
+      security: *a193
+      summary: Update an expense category config (label / receipt rule / active /
+        per-type fields / soft cap)
+      tags: *a194
+  /v1/expense-exports:
+    get:
+      description: Requires expenses:view.
+      operationId: ExpenseExportsController_list_v1
+      parameters: []
       responses:
         "200":
           description: ""
@@ -5508,7 +5479,7 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/KmRateResponse"
+                  $ref: "#/components/schemas/ExpenseExportResponse"
         "400": &a195
           description: Bad Request — validation failed
           content:
@@ -5547,29 +5518,27 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
       security: &a201
         - bearer: []
-      summary: List effective-dated km rates
+      summary: List expense exports
       tags: &a202
         - Expenses
     post:
-      description: "Requires km_rates:edit. Appends a new future-dated rate for the
-        (stream, client) scope: it supersedes the scope’s pending row and bounds
-        the current one. Back-dating is rejected (422). Omit client_id for the
-        global default."
-      operationId: KmRateController_create_v1
+      description: Requires expenses:export. Records the request with a stubbed
+        file_url (generation deferred).
+      operationId: ExpenseExportsController_create_v1
       parameters: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateKmRateDto"
+              $ref: "#/components/schemas/CreateExportDto"
       responses:
         "201":
           description: ""
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/KmRateResponse"
+                $ref: "#/components/schemas/ExpenseExportResponse"
         "400": *a195
         "401": *a196
         "403": *a197
@@ -5577,44 +5546,46 @@ paths:
         "409": *a199
         "422": *a200
       security: *a201
-      summary: Add an effective-dated km rate
+      summary: Generate an expense export
       tags: *a202
-  /v1/km-rates/{id}:
-    delete:
-      description: Requires km_rates:edit. Only a pending row may be deleted
-        (current/past → 422). Re-opens any predecessor it had bounded.
-      operationId: KmRateController_remove_v1
+  /v1/km-rates:
+    get:
+      description: Requires km_rates:view. Filter by stream / client / status. Each
+        row carries its server-derived status.
+      operationId: KmRateController_list_v1
       parameters:
-        - name: id
-          required: true
-          in: path
+        - name: stream
+          required: false
+          in: query
           schema:
             type: string
-      responses:
-        "204":
-          description: Deleted.
-        "400": *a195
-        "401": *a196
-        "403": *a197
-        "404": *a198
-        "409": *a199
-        "422": *a200
-      security: *a201
-      summary: Delete a PENDING km rate
-      tags: *a202
-  /v1/expense-settings:
-    get:
-      description: Authenticated; no permission — every rep’s km form defaults its
-        first stop to the office.
-      operationId: ExpenseSettingsController_get_v1
-      parameters: []
+            enum:
+              - rep
+              - client_bill
+        - name: client_id
+          required: false
+          in: query
+          schema:
+            type: string
+        - name: status
+          required: false
+          in: query
+          schema:
+            type: string
+            enum:
+              - current
+              - pending
+              - past
+              - all
       responses:
         "200":
           description: ""
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ExpenseSettingsResponse"
+                type: array
+                items:
+                  $ref: "#/components/schemas/KmRateResponse"
         "400": &a203
           description: Bad Request — validation failed
           content:
@@ -5653,8 +5624,114 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
       security: &a209
         - bearer: []
-      summary: Read the org expense settings (office origin for km trips)
+      summary: List effective-dated km rates
       tags: &a210
+        - Expenses
+    post:
+      description: "Requires km_rates:edit. Appends a new future-dated rate for the
+        (stream, client) scope: it supersedes the scope’s pending row and bounds
+        the current one. Back-dating is rejected (422). Omit client_id for the
+        global default."
+      operationId: KmRateController_create_v1
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateKmRateDto"
+      responses:
+        "201":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KmRateResponse"
+        "400": *a203
+        "401": *a204
+        "403": *a205
+        "404": *a206
+        "409": *a207
+        "422": *a208
+      security: *a209
+      summary: Add an effective-dated km rate
+      tags: *a210
+  /v1/km-rates/{id}:
+    delete:
+      description: Requires km_rates:edit. Only a pending row may be deleted
+        (current/past → 422). Re-opens any predecessor it had bounded.
+      operationId: KmRateController_remove_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted.
+        "400": *a203
+        "401": *a204
+        "403": *a205
+        "404": *a206
+        "409": *a207
+        "422": *a208
+      security: *a209
+      summary: Delete a PENDING km rate
+      tags: *a210
+  /v1/expense-settings:
+    get:
+      description: Authenticated; no permission — every rep’s km form defaults its
+        first stop to the office.
+      operationId: ExpenseSettingsController_get_v1
+      parameters: []
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpenseSettingsResponse"
+        "400": &a211
+          description: Bad Request — validation failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "401": &a212
+          description: Unauthorized — missing/invalid token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "403": &a213
+          description: Forbidden — RBAC denied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "404": &a214
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "409": &a215
+          description: Conflict — invalid state transition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "422": &a216
+          description: Unprocessable Entity — domain rule violated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+      security: &a217
+        - bearer: []
+      summary: Read the org expense settings (office origin for km trips)
+      tags: &a218
         - Expenses
     patch:
       description: Requires settings:edit. An empty office_address clears it (and its
@@ -5674,15 +5751,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExpenseSettingsResponse"
-        "400": *a203
-        "401": *a204
-        "403": *a205
-        "404": *a206
-        "409": *a207
-        "422": *a208
-      security: *a209
+        "400": *a211
+        "401": *a212
+        "403": *a213
+        "404": *a214
+        "409": *a215
+        "422": *a216
+      security: *a217
       summary: Set the office address km trips run from
-      tags: *a210
+      tags: *a218
   /v1/pay-periods:
     get:
       description: Requires payrun:view. Pre-loaded 2026 schedule.
@@ -5812,424 +5889,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PayRunPageResponse"
-        "400": &a211
-          description: Bad Request — validation failed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "401": &a212
-          description: Unauthorized — missing/invalid token
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "403": &a213
-          description: Forbidden — RBAC denied
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "404": &a214
-          description: Not Found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "409": &a215
-          description: Conflict — invalid state transition
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "422": &a216
-          description: Unprocessable Entity — domain rule violated
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-      security: &a217
-        - bearer: []
-      summary: List commission reports (pay runs)
-      tags: &a218
-        - Pay Run
-    post:
-      description: "Requires payrun:create. Body: date_from + date_to (sale_date
-        range, inclusive) with optional client_id, rep_id and label; the same
-        range + client + rep refreshes its open draft. The legacy pay_period_id
-        body is still accepted. Computes preview lines via the engine; nothing
-        frozen."
-      operationId: PayRunController_create_v1
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreatePayRunDto"
-      responses:
-        "201":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PayRunResponse"
-        "400": *a211
-        "401": *a212
-        "403": *a213
-        "404": *a214
-        "409": *a215
-        "422": *a216
-      security: *a217
-      summary: Create / refresh a DRAFT commission report
-      tags: *a218
-  /v1/pay-runs/{id}:
-    get:
-      description: Requires payrun:view (scoped lines).
-      operationId: PayRunController_findOne_v1
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PayRunResponse"
-        "400": *a211
-        "401": *a212
-        "403": *a213
-        "404": *a214
-        "409": *a215
-        "422": *a216
-      security: *a217
-      summary: Get a pay run + lines
-      tags: *a218
-    delete:
-      description: Requires payrun:delete. Drafts only (nothing was frozen); a paid
-        report is permanent (409).
-      operationId: PayRunController_remove_v1
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  id:
-                    type: string
-                  deleted:
-                    type: boolean
-        "400": *a211
-        "401": *a212
-        "403": *a213
-        "404": *a214
-        "409": *a215
-        "422": *a216
-      security: *a217
-      summary: Delete a DRAFT commission report
-      tags: *a218
-  /v1/pay-runs/{id}/reps/{repId}/sales:
-    get:
-      description: "Requires payrun:view (scoped). Paid run: the FROZEN snapshots.
-        Draft: the rep rate in force on each sale date (basis=estimated). Rep
-        stream only, no client rate (#3)."
-      operationId: PayRunController_repSales_v1
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: repId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/RunRepSalesResponse"
-        "400": *a211
-        "401": *a212
-        "403": *a213
-        "404": *a214
-        "409": *a215
-        "422": *a216
-      security: *a217
-      summary: One rep's sales in a report (per-sale drill-down)
-      tags: *a218
-  /v1/pay-runs/{id}/lines:
-    get:
-      description: Requires payrun:view (scoped).
-      operationId: PayRunController_lines_v1
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/PayRunLineResponse"
-        "400": *a211
-        "401": *a212
-        "403": *a213
-        "404": *a214
-        "409": *a215
-        "422": *a216
-      security: *a217
-      summary: Per-rep computed lines
-      tags: *a218
-  /v1/pay-runs/{id}/lines/{lineId}/bonus:
-    post:
-      description: Requires payrun:approve. Draft only.
-      operationId: PayRunController_setBonus_v1
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: lineId
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SetBonusDto"
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PayRunLineResponse"
-        "400": *a211
-        "401": *a212
-        "403": *a213
-        "404": *a214
-        "409": *a215
-        "422": *a216
-      security: *a217
-      summary: Set an ad-hoc bonus on a draft line
-      tags: *a218
-  /v1/pay-runs/{id}/finalize:
-    post:
-      description: "Requires payrun:approve. ATOMIC + IDEMPOTENT: freezes snapshots,
-        pays sales, applies bonuses, composes net (commission paid in full; no
-        holdback since 2026-11-13). Retry is a no-op."
-      operationId: PayRunController_finalize_v1
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: Idempotency-Key
-          in: header
-          description: Safe to retry; finalize is idempotent.
-          required: false
-          schema:
-            type: string
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PayRunResponse"
-        "400": *a211
-        "401": *a212
-        "403": *a213
-        "404": *a214
-        "409": *a215
-        "422": *a216
-      security: *a217
-      summary: Finalize a pay run (the money action)
-      tags: *a218
-  /v1/pay-runs/{id}/payroll-report:
-    get:
-      description: Requires payrun:view. One row per SALE from the FROZEN snapshot —
-        never recomputed (#2). A run that has not finalized has no lines yet and
-        reports is_finalized=false rather than showing zeros.
-      operationId: PayRunController_payrollReport_v1
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: client_id
-          required: false
-          in: query
-          description: Only sales of this client.
-          schema:
-            type: string
-        - name: rep_id
-          required: false
-          in: query
-          description: Only sales of this rep.
-          schema:
-            type: string
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PayrollReportResponse"
-        "400": *a211
-        "401": *a212
-        "403": *a213
-        "404": *a214
-        "409": *a215
-        "422": *a216
-      security: *a217
-      summary: Preview the payroll report (Redwave's workbook shape)
-      tags: *a218
-  /v1/pay-runs/{id}/payroll-report/download:
-    get:
-      description: Requires payrun:export. Header on row 2 with the SUBTOTAL strip on
-        row 1, matching Redwave’s file. Optional client_id / rep_id narrow it to
-        one client or one rep.
-      operationId: PayRunController_payrollReportDownload_v1
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: client_id
-          required: false
-          in: query
-          description: Only sales of this client.
-          schema:
-            type: string
-        - name: rep_id
-          required: false
-          in: query
-          description: Only sales of this rep.
-          schema:
-            type: string
-      responses:
-        "200":
-          description: ""
-        "400": *a211
-        "401": *a212
-        "403": *a213
-        "404": *a214
-        "409": *a215
-        "422": *a216
-      security: *a217
-      summary: Download the payroll report workbook (.xlsx)
-      tags: *a218
-  /v1/pay-runs/{id}/reps/{repId}/statement:
-    get:
-      description: Requires payrun:view — an admin gate a rep does not hold. Built
-        from the SAME frozen payroll lines as the payroll report, filtered to
-        one rep, so the two reconcile by construction (#2). Contains no client
-        rate (#3).
-      operationId: PayRunController_repStatement_v1
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: repId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/RepPayStatementResponse"
-        "400": *a211
-        "401": *a212
-        "403": *a213
-        "404": *a214
-        "409": *a215
-        "422": *a216
-      security: *a217
-      summary: Issue ONE rep's pay statement for this run (admin)
-      tags: *a218
-  /v1/pay-runs/{id}/export:
-    post:
-      description: Requires payrun:export. Configurable format; marks the run
-        exported; recorded via audit.
-      operationId: PayRunController_export_v1
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ExportPayRunDto"
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ExportResultResponse"
-        "400": *a211
-        "401": *a212
-        "403": *a213
-        "404": *a214
-        "409": *a215
-        "422": *a216
-      security: *a217
-      summary: Generate the ADP export for a finalized run
-      tags: *a218
-  /v1/pay-statements:
-    get:
-      description: Requires pay_statements:view. Own only — the rep comes from the
-        token, never a parameter.
-      operationId: PayStatementsController_mine_v1
-      parameters: []
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/RepPayStatementSummaryResponse"
         "400": &a219
           description: Bad Request — validation failed
           content:
@@ -6268,17 +5927,318 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
       security: &a225
         - bearer: []
-      summary: List MY pay statements
+      summary: List commission reports (pay runs)
       tags: &a226
         - Pay Run
-  /v1/pay-statements/{runId}:
+    post:
+      description: "Requires payrun:create. Body: date_from + date_to (sale_date
+        range, inclusive) with optional client_id, rep_id and label; the same
+        range + client + rep refreshes its open draft. The legacy pay_period_id
+        body is still accepted. Computes preview lines via the engine; nothing
+        frozen."
+      operationId: PayRunController_create_v1
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePayRunDto"
+      responses:
+        "201":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayRunResponse"
+        "400": *a219
+        "401": *a220
+        "403": *a221
+        "404": *a222
+        "409": *a223
+        "422": *a224
+      security: *a225
+      summary: Create / refresh a DRAFT commission report
+      tags: *a226
+  /v1/pay-runs/{id}:
     get:
-      description: Requires pay_statements:view. The run is named, the REP is not — it
-        is always the caller. A user with no linked rep gets 403, not an empty
-        list.
-      operationId: PayStatementsController_mineForRun_v1
+      description: Requires payrun:view (scoped lines).
+      operationId: PayRunController_findOne_v1
       parameters:
-        - name: runId
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayRunResponse"
+        "400": *a219
+        "401": *a220
+        "403": *a221
+        "404": *a222
+        "409": *a223
+        "422": *a224
+      security: *a225
+      summary: Get a pay run + lines
+      tags: *a226
+    delete:
+      description: Requires payrun:delete. Drafts only (nothing was frozen); a paid
+        report is permanent (409).
+      operationId: PayRunController_remove_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  deleted:
+                    type: boolean
+        "400": *a219
+        "401": *a220
+        "403": *a221
+        "404": *a222
+        "409": *a223
+        "422": *a224
+      security: *a225
+      summary: Delete a DRAFT commission report
+      tags: *a226
+  /v1/pay-runs/{id}/reps/{repId}/sales:
+    get:
+      description: "Requires payrun:view (scoped). Paid run: the FROZEN snapshots.
+        Draft: the rep rate in force on each sale date (basis=estimated). Rep
+        stream only, no client rate (#3)."
+      operationId: PayRunController_repSales_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: repId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunRepSalesResponse"
+        "400": *a219
+        "401": *a220
+        "403": *a221
+        "404": *a222
+        "409": *a223
+        "422": *a224
+      security: *a225
+      summary: One rep's sales in a report (per-sale drill-down)
+      tags: *a226
+  /v1/pay-runs/{id}/lines:
+    get:
+      description: Requires payrun:view (scoped).
+      operationId: PayRunController_lines_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PayRunLineResponse"
+        "400": *a219
+        "401": *a220
+        "403": *a221
+        "404": *a222
+        "409": *a223
+        "422": *a224
+      security: *a225
+      summary: Per-rep computed lines
+      tags: *a226
+  /v1/pay-runs/{id}/lines/{lineId}/bonus:
+    post:
+      description: Requires payrun:approve. Draft only.
+      operationId: PayRunController_setBonus_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: lineId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetBonusDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayRunLineResponse"
+        "400": *a219
+        "401": *a220
+        "403": *a221
+        "404": *a222
+        "409": *a223
+        "422": *a224
+      security: *a225
+      summary: Set an ad-hoc bonus on a draft line
+      tags: *a226
+  /v1/pay-runs/{id}/finalize:
+    post:
+      description: "Requires payrun:approve. ATOMIC + IDEMPOTENT: freezes snapshots,
+        pays sales, applies bonuses, composes net (commission paid in full; no
+        holdback since 2026-11-13). Retry is a no-op."
+      operationId: PayRunController_finalize_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          description: Safe to retry; finalize is idempotent.
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayRunResponse"
+        "400": *a219
+        "401": *a220
+        "403": *a221
+        "404": *a222
+        "409": *a223
+        "422": *a224
+      security: *a225
+      summary: Finalize a pay run (the money action)
+      tags: *a226
+  /v1/pay-runs/{id}/payroll-report:
+    get:
+      description: Requires payrun:view. One row per SALE from the FROZEN snapshot —
+        never recomputed (#2). A run that has not finalized has no lines yet and
+        reports is_finalized=false rather than showing zeros.
+      operationId: PayRunController_payrollReport_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: client_id
+          required: false
+          in: query
+          description: Only sales of this client.
+          schema:
+            type: string
+        - name: rep_id
+          required: false
+          in: query
+          description: Only sales of this rep.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollReportResponse"
+        "400": *a219
+        "401": *a220
+        "403": *a221
+        "404": *a222
+        "409": *a223
+        "422": *a224
+      security: *a225
+      summary: Preview the payroll report (Redwave's workbook shape)
+      tags: *a226
+  /v1/pay-runs/{id}/payroll-report/download:
+    get:
+      description: Requires payrun:export. Header on row 2 with the SUBTOTAL strip on
+        row 1, matching Redwave’s file. Optional client_id / rep_id narrow it to
+        one client or one rep.
+      operationId: PayRunController_payrollReportDownload_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: client_id
+          required: false
+          in: query
+          description: Only sales of this client.
+          schema:
+            type: string
+        - name: rep_id
+          required: false
+          in: query
+          description: Only sales of this rep.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+        "400": *a219
+        "401": *a220
+        "403": *a221
+        "404": *a222
+        "409": *a223
+        "422": *a224
+      security: *a225
+      summary: Download the payroll report workbook (.xlsx)
+      tags: *a226
+  /v1/pay-runs/{id}/reps/{repId}/statement:
+    get:
+      description: Requires payrun:view — an admin gate a rep does not hold. Built
+        from the SAME frozen payroll lines as the payroll report, filtered to
+        one rep, so the two reconcile by construction (#2). Contains no client
+        rate (#3).
+      operationId: PayRunController_repStatement_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: repId
           required: true
           in: path
           schema:
@@ -6297,13 +6257,46 @@ paths:
         "409": *a223
         "422": *a224
       security: *a225
-      summary: Get MY pay statement for one run
+      summary: Issue ONE rep's pay statement for this run (admin)
       tags: *a226
-  /v1/period-configs:
+  /v1/pay-runs/{id}/export:
+    post:
+      description: Requires payrun:export. Configurable format; marks the run
+        exported; recorded via audit.
+      operationId: PayRunController_export_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExportPayRunDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExportResultResponse"
+        "400": *a219
+        "401": *a220
+        "403": *a221
+        "404": *a222
+        "409": *a223
+        "422": *a224
+      security: *a225
+      summary: Generate the ADP export for a finalized run
+      tags: *a226
+  /v1/pay-statements:
     get:
-      description: Requires payrun:view. Effective-dated history (#10). An empty list
-        means both calendars still use the seeded genesis shapes.
-      operationId: PeriodConfigController_list_v1
+      description: Requires pay_statements:view. Own only — the rep comes from the
+        token, never a parameter.
+      operationId: PayStatementsController_mine_v1
       parameters: []
       responses:
         "200":
@@ -6313,7 +6306,7 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/PeriodConfigResponse"
+                  $ref: "#/components/schemas/RepPayStatementSummaryResponse"
         "400": &a227
           description: Bad Request — validation failed
           content:
@@ -6352,149 +6345,52 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
       security: &a233
         - bearer: []
-      summary: List the configured calendar shapes (pay + billing)
+      summary: List MY pay statements
       tags: &a234
-        - Pay Run & Holdback
-    post:
-      description: Requires settings:edit. Records intent ONLY — it moves no period.
-        Periods change when an admin then regenerates, which is a separate,
-        guarded action.
-      operationId: PeriodConfigController_set_v1
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SetPeriodConfigDto"
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PeriodConfigResponse"
-        "400": *a227
-        "401": *a228
-        "403": *a229
-        "404": *a230
-        "409": *a231
-        "422": *a232
-      security: *a233
-      summary: Record a new calendar shape
-      tags: *a234
-  /v1/period-configs/regenerate/preview:
-    post:
-      description: Requires payrun:view. Writes NOTHING. Shares its planner with the
-        apply, so the preview cannot disagree with the outcome. `blocked[]`
-        names each frozen period and the document freezing it.
-      operationId: PeriodConfigController_preview_v1
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/RegeneratePeriodsDto"
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/RegenerationPlanResponse"
-        "400": *a227
-        "401": *a228
-        "403": *a229
-        "404": *a230
-        "409": *a231
-        "422": *a232
-      security: *a233
-      summary: Preview a regeneration — what would change, and what is refused
-      tags: *a234
-  /v1/period-configs/regenerate:
-    post:
-      description: "Requires settings:edit. Forward-only: refuses with 422 (carrying
-        `blocked[]`) if any period in range holds a finalized pay run or an
-        issued statement/invoice — a partial move is worse than a refusal.
-        Existing rows are updated in place, never deleted (#2)."
-      operationId: PeriodConfigController_regenerate_v1
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/RegeneratePeriodsDto"
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/RegenerationPlanResponse"
-        "400": *a227
-        "401": *a228
-        "403": *a229
-        "404": *a230
-        "409": *a231
-        "422": *a232
-      security: *a233
-      summary: Regenerate FUTURE periods from the configured shape
-      tags: *a234
-  /v1/period-configs/overlap/{payPeriodNumber}:
+        - Pay Run
+  /v1/pay-statements/{runId}:
     get:
-      description: "Requires payrun:view. The two-calendar boundary made visible (§14
-        rule 1): a bill straddles two pay periods by design, so a period will
-        never reconcile exactly against a billing week."
-      operationId: PeriodConfigController_overlap_v1
+      description: Requires pay_statements:view. The run is named, the REP is not — it
+        is always the caller. A user with no linked rep gets 403, not an empty
+        list.
+      operationId: PayStatementsController_mineForRun_v1
       parameters:
-        - name: payPeriodNumber
-          required: true
-          in: path
-          schema:
-            type: number
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CalendarOverlapResponse"
-        "400": *a227
-        "401": *a228
-        "403": *a229
-        "404": *a230
-        "409": *a231
-        "422": *a232
-      security: *a233
-      summary: Which billing weeks fall inside one pay period
-      tags: *a234
-  /v1/clients/{id}/statements/preview:
-    post:
-      description: Requires billing:create. Returns the one-line-per-customer rows +
-        total (CAD, no GST), priced from client_billing_rates. An unpriced
-        product → 422 with unpriced[]. Use before generating.
-      operationId: BillingGenerationController_previewStatement_v1
-      parameters:
-        - name: id
+        - name: runId
           required: true
           in: path
           schema:
             type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/GenerateBillingDto"
       responses:
         "200":
           description: ""
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/StatementPreviewResponse"
+                $ref: "#/components/schemas/RepPayStatementResponse"
+        "400": *a227
+        "401": *a228
+        "403": *a229
+        "404": *a230
+        "409": *a231
+        "422": *a232
+      security: *a233
+      summary: Get MY pay statement for one run
+      tags: *a234
+  /v1/period-configs:
+    get:
+      description: Requires payrun:view. Effective-dated history (#10). An empty list
+        means both calendars still use the seeded genesis shapes.
+      operationId: PeriodConfigController_list_v1
+      parameters: []
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PeriodConfigResponse"
         "400": &a235
           description: Bad Request — validation failed
           content:
@@ -6533,103 +6429,149 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
       security: &a241
         - bearer: []
-      summary: Preview a statement (NOT persisted; no number minted)
+      summary: List the configured calendar shapes (pay + billing)
       tags: &a242
-        - Billing & Statements
-  /v1/clients/{id}/statements:
+        - Pay Run & Holdback
     post:
-      description: Requires billing:create. Priced solely from client_billing_rates
-        effective on each sale_date; no GST. ISSUES a NEW gapless-numbered
-        immutable version; any prior version is marked superseded.
-      operationId: BillingGenerationController_generateStatement_v1
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
+      description: Requires settings:edit. Records intent ONLY — it moves no period.
+        Periods change when an admin then regenerates, which is a separate,
+        guarded action.
+      operationId: PeriodConfigController_set_v1
+      parameters: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/GenerateBillingDto"
-      responses:
-        "201":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ClientStatementResponse"
-        "400": *a235
-        "401": *a236
-        "403": *a237
-        "404": *a238
-        "409": *a239
-        "422": *a240
-      security: *a241
-      summary: Issue a client statement (one line per customer)
-      tags: *a242
-  /v1/clients/{id}/invoices:
-    post:
-      description: Requires billing:create. total_commission = the client-billing
-        statement total (billing stream only; never the rep commission payout).
-        Regenerating replaces the existing invoice.
-      operationId: BillingGenerationController_generateInvoice_v1
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/GenerateBillingDto"
-      responses:
-        "201":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ClientInvoiceResponse"
-        "400": *a235
-        "401": *a236
-        "403": *a237
-        "404": *a238
-        "409": *a239
-        "422": *a240
-      security: *a241
-      summary: Generate a one-line commission invoice
-      tags: *a242
-  /v1/statements:
-    get:
-      description: Requires billing:view.
-      operationId: StatementsController_list_v1
-      parameters:
-        - name: client_id
-          required: false
-          in: query
-          description: Filter by client.
-          schema:
-            type: string
-        - name: billing_period_id
-          required: false
-          in: query
-          description: Filter by billing week ("Bill 17").
-          schema:
-            type: string
+              $ref: "#/components/schemas/SetPeriodConfigDto"
       responses:
         "200":
           description: ""
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/ClientStatementResponse"
+                $ref: "#/components/schemas/PeriodConfigResponse"
+        "400": *a235
+        "401": *a236
+        "403": *a237
+        "404": *a238
+        "409": *a239
+        "422": *a240
+      security: *a241
+      summary: Record a new calendar shape
+      tags: *a242
+  /v1/period-configs/regenerate/preview:
+    post:
+      description: Requires payrun:view. Writes NOTHING. Shares its planner with the
+        apply, so the preview cannot disagree with the outcome. `blocked[]`
+        names each frozen period and the document freezing it.
+      operationId: PeriodConfigController_preview_v1
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegeneratePeriodsDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegenerationPlanResponse"
+        "400": *a235
+        "401": *a236
+        "403": *a237
+        "404": *a238
+        "409": *a239
+        "422": *a240
+      security: *a241
+      summary: Preview a regeneration — what would change, and what is refused
+      tags: *a242
+  /v1/period-configs/regenerate:
+    post:
+      description: "Requires settings:edit. Forward-only: refuses with 422 (carrying
+        `blocked[]`) if any period in range holds a finalized pay run or an
+        issued statement/invoice — a partial move is worse than a refusal.
+        Existing rows are updated in place, never deleted (#2)."
+      operationId: PeriodConfigController_regenerate_v1
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegeneratePeriodsDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegenerationPlanResponse"
+        "400": *a235
+        "401": *a236
+        "403": *a237
+        "404": *a238
+        "409": *a239
+        "422": *a240
+      security: *a241
+      summary: Regenerate FUTURE periods from the configured shape
+      tags: *a242
+  /v1/period-configs/overlap/{payPeriodNumber}:
+    get:
+      description: "Requires payrun:view. The two-calendar boundary made visible (§14
+        rule 1): a bill straddles two pay periods by design, so a period will
+        never reconcile exactly against a billing week."
+      operationId: PeriodConfigController_overlap_v1
+      parameters:
+        - name: payPeriodNumber
+          required: true
+          in: path
+          schema:
+            type: number
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarOverlapResponse"
+        "400": *a235
+        "401": *a236
+        "403": *a237
+        "404": *a238
+        "409": *a239
+        "422": *a240
+      security: *a241
+      summary: Which billing weeks fall inside one pay period
+      tags: *a242
+  /v1/clients/{id}/statements/preview:
+    post:
+      description: Requires billing:create. Returns the one-line-per-customer rows +
+        total (CAD, no GST), priced from client_billing_rates. An unpriced
+        product → 422 with unpriced[]. Use before generating.
+      operationId: BillingGenerationController_previewStatement_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateBillingDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatementPreviewResponse"
         "400": &a243
           description: Bad Request — validation failed
           content:
@@ -6668,21 +6610,29 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
       security: &a249
         - bearer: []
-      summary: List generated statements (every version; newest first)
+      summary: Preview a statement (NOT persisted; no number minted)
       tags: &a250
         - Billing & Statements
-  /v1/statements/{id}:
-    get:
-      description: Requires billing:view.
-      operationId: StatementsController_findOne_v1
+  /v1/clients/{id}/statements:
+    post:
+      description: Requires billing:create. Priced solely from client_billing_rates
+        effective on each sale_date; no GST. ISSUES a NEW gapless-numbered
+        immutable version; any prior version is marked superseded.
+      operationId: BillingGenerationController_generateStatement_v1
       parameters:
         - name: id
           required: true
           in: path
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateBillingDto"
       responses:
-        "200":
+        "201":
           description: ""
           content:
             application/json:
@@ -6695,36 +6645,14 @@ paths:
         "409": *a247
         "422": *a248
       security: *a249
-      summary: Get a statement with its lines
+      summary: Issue a client statement (one line per customer)
       tags: *a250
-  /v1/statements/{id}/download:
-    get:
-      description: Requires billing:view. ?format=excel (default) | quickbooks.
-        Streams the file.
-      operationId: StatementsController_download_v1
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        "200":
-          description: ""
-        "400": *a243
-        "401": *a244
-        "403": *a245
-        "404": *a246
-        "409": *a247
-        "422": *a248
-      security: *a249
-      summary: Download the statement file (re-render from the frozen record)
-      tags: *a250
-  /v1/statements/{id}/export:
+  /v1/clients/{id}/invoices:
     post:
-      description: Requires billing:export. format=excel|quickbooks. Records the
-        export; streams the file.
-      operationId: StatementsController_export_v1
+      description: Requires billing:create. total_commission = the client-billing
+        statement total (billing stream only; never the rep commission payout).
+        Regenerating replaces the existing invoice.
+      operationId: BillingGenerationController_generateInvoice_v1
       parameters:
         - name: id
           required: true
@@ -6736,10 +6664,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/StatementExportDto"
+              $ref: "#/components/schemas/GenerateBillingDto"
       responses:
         "201":
           description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientInvoiceResponse"
         "400": *a243
         "401": *a244
         "403": *a245
@@ -6747,13 +6679,12 @@ paths:
         "409": *a247
         "422": *a248
       security: *a249
-      summary: Export a statement (records a billing_exports artifact + streams the
-        file)
+      summary: Generate a one-line commission invoice
       tags: *a250
-  /v1/invoices:
+  /v1/statements:
     get:
       description: Requires billing:view.
-      operationId: InvoicesController_list_v1
+      operationId: StatementsController_list_v1
       parameters:
         - name: client_id
           required: false
@@ -6775,7 +6706,7 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/ClientInvoiceResponse"
+                  $ref: "#/components/schemas/ClientStatementResponse"
         "400": &a251
           description: Bad Request — validation failed
           content:
@@ -6814,13 +6745,13 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
       security: &a257
         - bearer: []
-      summary: List generated invoices (every version; newest first)
+      summary: List generated statements (every version; newest first)
       tags: &a258
         - Billing & Statements
-  /v1/invoices/{id}:
+  /v1/statements/{id}:
     get:
       description: Requires billing:view.
-      operationId: InvoicesController_findOne_v1
+      operationId: StatementsController_findOne_v1
       parameters:
         - name: id
           required: true
@@ -6833,7 +6764,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ClientInvoiceResponse"
+                $ref: "#/components/schemas/ClientStatementResponse"
         "400": *a251
         "401": *a252
         "403": *a253
@@ -6841,12 +6772,13 @@ paths:
         "409": *a255
         "422": *a256
       security: *a257
-      summary: Get an invoice
+      summary: Get a statement with its lines
       tags: *a258
-  /v1/invoices/{id}/download:
+  /v1/statements/{id}/download:
     get:
-      description: Requires billing:view.
-      operationId: InvoicesController_download_v1
+      description: Requires billing:view. ?format=excel (default) | quickbooks.
+        Streams the file.
+      operationId: StatementsController_download_v1
       parameters:
         - name: id
           required: true
@@ -6863,18 +6795,25 @@ paths:
         "409": *a255
         "422": *a256
       security: *a257
-      summary: Download the invoice PDF (re-render from the frozen record)
+      summary: Download the statement file (re-render from the frozen record)
       tags: *a258
-  /v1/invoices/{id}/export:
+  /v1/statements/{id}/export:
     post:
-      description: Requires billing:export.
-      operationId: InvoicesController_export_v1
+      description: Requires billing:export. format=excel|quickbooks. Records the
+        export; streams the file.
+      operationId: StatementsController_export_v1
       parameters:
         - name: id
           required: true
           in: path
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StatementExportDto"
       responses:
         "201":
           description: ""
@@ -6885,14 +6824,26 @@ paths:
         "409": *a255
         "422": *a256
       security: *a257
-      summary: Export an invoice PDF (records a billing_exports artifact + streams it)
+      summary: Export a statement (records a billing_exports artifact + streams the
+        file)
       tags: *a258
-  /v1/billing-periods:
+  /v1/invoices:
     get:
-      description: Requires billing:view. Separate from pay periods — a bill straddles
-        two of them.
-      operationId: BillingPeriodsController_list_v1
-      parameters: []
+      description: Requires billing:view.
+      operationId: InvoicesController_list_v1
+      parameters:
+        - name: client_id
+          required: false
+          in: query
+          description: Filter by client.
+          schema:
+            type: string
+        - name: billing_period_id
+          required: false
+          in: query
+          description: Filter by billing week ("Bill 17").
+          schema:
+            type: string
       responses:
         "200":
           description: ""
@@ -6901,7 +6852,7 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/BillingPeriodResponse"
+                  $ref: "#/components/schemas/ClientInvoiceResponse"
         "400": &a259
           description: Bad Request — validation failed
           content:
@@ -6940,19 +6891,13 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
       security: &a265
         - bearer: []
-      summary: List the billing weeks ("Bill 17", Mon–Sun)
+      summary: List generated invoices (every version; newest first)
       tags: &a266
         - Billing & Statements
-  /v1/billing-periods/{id}/statements/generate-all:
-    post:
-      description: "Requires billing:create (Admin/Super Admin). Composes the
-        per-client issue, so one client with an unpriced product fails ALONE and
-        the rest still issue; each failure carries its unpriced[] detail. A
-        client already holding a current statement for the week is SKIPPED —
-        re-running never renumbers or duplicates. FX freezes per document (#12),
-        so no batch-level rate override is accepted: a client needing a manual
-        rate is issued through the per-client endpoint."
-      operationId: BillingPeriodsController_generateAll_v1
+  /v1/invoices/{id}:
+    get:
+      description: Requires billing:view.
+      operationId: InvoicesController_findOne_v1
       parameters:
         - name: id
           required: true
@@ -6965,7 +6910,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BulkStatementResultResponse"
+                $ref: "#/components/schemas/ClientInvoiceResponse"
         "400": *a259
         "401": *a260
         "403": *a261
@@ -6973,33 +6918,67 @@ paths:
         "409": *a263
         "422": *a264
       security: *a265
-      summary: Issue EVERY active client's statement for this billing week
+      summary: Get an invoice
       tags: *a266
-  /v1/clients/{id}/expense-documents/preview:
-    post:
-      description: Requires billing:create. Returns the grouped km + food lines (per
-        rep/day) + total in the client currency, plus any food excluded for a
-        currency mismatch. A km item with no client-bill rate → 422.
-      operationId: ExpenseDocGenerationController_preview_v1
+  /v1/invoices/{id}/download:
+    get:
+      description: Requires billing:view.
+      operationId: InvoicesController_download_v1
       parameters:
         - name: id
           required: true
           in: path
           schema:
             type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/GenerateExpenseDocDto"
+      responses:
+        "200":
+          description: ""
+        "400": *a259
+        "401": *a260
+        "403": *a261
+        "404": *a262
+        "409": *a263
+        "422": *a264
+      security: *a265
+      summary: Download the invoice PDF (re-render from the frozen record)
+      tags: *a266
+  /v1/invoices/{id}/export:
+    post:
+      description: Requires billing:export.
+      operationId: InvoicesController_export_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "201":
+          description: ""
+        "400": *a259
+        "401": *a260
+        "403": *a261
+        "404": *a262
+        "409": *a263
+        "422": *a264
+      security: *a265
+      summary: Export an invoice PDF (records a billing_exports artifact + streams it)
+      tags: *a266
+  /v1/billing-periods:
+    get:
+      description: Requires billing:view. Separate from pay periods — a bill straddles
+        two of them.
+      operationId: BillingPeriodsController_list_v1
+      parameters: []
       responses:
         "200":
           description: ""
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ExpenseDocPreviewResponse"
+                type: array
+                items:
+                  $ref: "#/components/schemas/BillingPeriodResponse"
         "400": &a267
           description: Bad Request — validation failed
           content:
@@ -7038,16 +7017,47 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
       security: &a273
         - bearer: []
-      summary: Preview a client expense document (NOT persisted; no number minted)
+      summary: List the billing weeks ("Bill 17", Mon–Sun)
       tags: &a274
         - Billing & Statements
-  /v1/clients/{id}/expense-documents:
+  /v1/billing-periods/{id}/statements/generate-all:
     post:
-      description: Requires billing:create. km is priced from the CLIENT-BILL km rate;
-        food is native-currency (mismatches excluded). No receipts, no
-        commission (#3). ISSUES a NEW gapless CEXP-numbered immutable version;
-        any prior version is marked superseded. FX is frozen at issue (#12).
-      operationId: ExpenseDocGenerationController_generate_v1
+      description: "Requires billing:create (Admin/Super Admin). Composes the
+        per-client issue, so one client with an unpriced product fails ALONE and
+        the rest still issue; each failure carries its unpriced[] detail. A
+        client already holding a current statement for the week is SKIPPED —
+        re-running never renumbers or duplicates. FX freezes per document (#12),
+        so no batch-level rate override is accepted: a client needing a manual
+        rate is issued through the per-client endpoint."
+      operationId: BillingPeriodsController_generateAll_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkStatementResultResponse"
+        "400": *a267
+        "401": *a268
+        "403": *a269
+        "404": *a270
+        "409": *a271
+        "422": *a272
+      security: *a273
+      summary: Issue EVERY active client's statement for this billing week
+      tags: *a274
+  /v1/clients/{id}/expense-documents/preview:
+    post:
+      description: Requires billing:create. Returns the grouped km + food lines (per
+        rep/day) + total in the client currency, plus any food excluded for a
+        currency mismatch. A km item with no client-bill rate → 422.
+      operationId: ExpenseDocGenerationController_preview_v1
       parameters:
         - name: id
           required: true
@@ -7061,47 +7071,12 @@ paths:
             schema:
               $ref: "#/components/schemas/GenerateExpenseDocDto"
       responses:
-        "201":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ClientExpenseDocumentResponse"
-        "400": *a267
-        "401": *a268
-        "403": *a269
-        "404": *a270
-        "409": *a271
-        "422": *a272
-      security: *a273
-      summary: Issue a client expense document (km + food only, per rep/day)
-      tags: *a274
-  /v1/expense-documents:
-    get:
-      description: Requires billing:view.
-      operationId: ExpenseDocumentsController_list_v1
-      parameters:
-        - name: client_id
-          required: false
-          in: query
-          description: Filter by client.
-          schema:
-            type: string
-        - name: billing_period_id
-          required: false
-          in: query
-          description: Filter by billing week ("Bill 17").
-          schema:
-            type: string
-      responses:
         "200":
           description: ""
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/ClientExpenseDocumentResponse"
+                $ref: "#/components/schemas/ExpenseDocPreviewResponse"
         "400": &a275
           description: Bad Request — validation failed
           content:
@@ -7140,8 +7115,110 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
       security: &a281
         - bearer: []
-      summary: List expense documents (every version; newest first)
+      summary: Preview a client expense document (NOT persisted; no number minted)
       tags: &a282
+        - Billing & Statements
+  /v1/clients/{id}/expense-documents:
+    post:
+      description: Requires billing:create. km is priced from the CLIENT-BILL km rate;
+        food is native-currency (mismatches excluded). No receipts, no
+        commission (#3). ISSUES a NEW gapless CEXP-numbered immutable version;
+        any prior version is marked superseded. FX is frozen at issue (#12).
+      operationId: ExpenseDocGenerationController_generate_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateExpenseDocDto"
+      responses:
+        "201":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientExpenseDocumentResponse"
+        "400": *a275
+        "401": *a276
+        "403": *a277
+        "404": *a278
+        "409": *a279
+        "422": *a280
+      security: *a281
+      summary: Issue a client expense document (km + food only, per rep/day)
+      tags: *a282
+  /v1/expense-documents:
+    get:
+      description: Requires billing:view.
+      operationId: ExpenseDocumentsController_list_v1
+      parameters:
+        - name: client_id
+          required: false
+          in: query
+          description: Filter by client.
+          schema:
+            type: string
+        - name: billing_period_id
+          required: false
+          in: query
+          description: Filter by billing week ("Bill 17").
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ClientExpenseDocumentResponse"
+        "400": &a283
+          description: Bad Request — validation failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "401": &a284
+          description: Unauthorized — missing/invalid token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "403": &a285
+          description: Forbidden — RBAC denied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "404": &a286
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "409": &a287
+          description: Conflict — invalid state transition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "422": &a288
+          description: Unprocessable Entity — domain rule violated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+      security: &a289
+        - bearer: []
+      summary: List expense documents (every version; newest first)
+      tags: &a290
         - Billing & Statements
   /v1/expense-documents/{id}:
     get:
@@ -7160,15 +7237,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ClientExpenseDocumentResponse"
-        "400": *a275
-        "401": *a276
-        "403": *a277
-        "404": *a278
-        "409": *a279
-        "422": *a280
-      security: *a281
+        "400": *a283
+        "401": *a284
+        "403": *a285
+        "404": *a286
+        "409": *a287
+        "422": *a288
+      security: *a289
       summary: Get an expense document (with its frozen line detail)
-      tags: *a282
+      tags: *a290
   /v1/expense-documents/{id}/download:
     get:
       description: Requires billing:view.
@@ -7182,15 +7259,15 @@ paths:
       responses:
         "200":
           description: ""
-        "400": *a275
-        "401": *a276
-        "403": *a277
-        "404": *a278
-        "409": *a279
-        "422": *a280
-      security: *a281
+        "400": *a283
+        "401": *a284
+        "403": *a285
+        "404": *a286
+        "409": *a287
+        "422": *a288
+      security: *a289
       summary: Download the expense document PDF (re-render from the frozen record)
-      tags: *a282
+      tags: *a290
   /v1/expense-documents/{id}/export:
     post:
       description: Requires billing:export.
@@ -7204,16 +7281,16 @@ paths:
       responses:
         "201":
           description: ""
-        "400": *a275
-        "401": *a276
-        "403": *a277
-        "404": *a278
-        "409": *a279
-        "422": *a280
-      security: *a281
+        "400": *a283
+        "401": *a284
+        "403": *a285
+        "404": *a286
+        "409": *a287
+        "422": *a288
+      security: *a289
       summary: Export the expense document PDF (records a billing_exports artifact +
         streams it)
-      tags: *a282
+      tags: *a290
   /v1/billing-exports:
     post:
       description: Requires billing:export. One row per billable sale whose sale_date
@@ -7298,46 +7375,46 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DocumentResponse"
-        "400": &a283
+        "400": &a291
           description: Bad Request — validation failed
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "401": &a284
+        "401": &a292
           description: Unauthorized — missing/invalid token
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "403": &a285
+        "403": &a293
           description: Forbidden — RBAC denied
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "404": &a286
+        "404": &a294
           description: Not Found
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "409": &a287
+        "409": &a295
           description: Conflict — invalid state transition
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "422": &a288
+        "422": &a296
           description: Unprocessable Entity — domain rule violated
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-      security: &a289
+      security: &a297
         - bearer: []
       summary: Create a document from an uploaded PDF
-      tags: &a290
+      tags: &a298
         - Documents & E-Signature
     get:
       description: Requires documents:view. Scoped to owned or shared-with
@@ -7389,15 +7466,15 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/DocumentResponse"
-        "400": *a283
-        "401": *a284
-        "403": *a285
-        "404": *a286
-        "409": *a287
-        "422": *a288
-      security: *a289
+        "400": *a291
+        "401": *a292
+        "403": *a293
+        "404": *a294
+        "409": *a295
+        "422": *a296
+      security: *a297
       summary: List documents
-      tags: *a290
+      tags: *a298
   /v1/documents/{id}/file-url:
     get:
       description: Requires documents:view + visibility. Returns a short-TTL signed
@@ -7416,15 +7493,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/FileUrlResponse"
-        "400": *a283
-        "401": *a284
-        "403": *a285
-        "404": *a286
-        "409": *a287
-        "422": *a288
-      security: *a289
+        "400": *a291
+        "401": *a292
+        "403": *a293
+        "404": *a294
+        "409": *a295
+        "422": *a296
+      security: *a297
       summary: Get an access-controlled URL for the original document
-      tags: *a290
+      tags: *a298
   /v1/documents/{id}/completed-file-url:
     get:
       description: Requires documents:view + visibility. 404 until the request
@@ -7443,15 +7520,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/FileUrlResponse"
-        "400": *a283
-        "401": *a284
-        "403": *a285
-        "404": *a286
-        "409": *a287
-        "422": *a288
-      security: *a289
+        "400": *a291
+        "401": *a292
+        "403": *a293
+        "404": *a294
+        "409": *a295
+        "422": *a296
+      security: *a297
       summary: Get an access-controlled URL for the final all-signatures copy
-      tags: *a290
+      tags: *a298
   /v1/documents/{id}:
     get:
       description: Requires documents:view. 404 if not visible to the caller.
@@ -7469,15 +7546,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DocumentResponse"
-        "400": *a283
-        "401": *a284
-        "403": *a285
-        "404": *a286
-        "409": *a287
-        "422": *a288
-      security: *a289
+        "400": *a291
+        "401": *a292
+        "403": *a293
+        "404": *a294
+        "409": *a295
+        "422": *a296
+      security: *a297
       summary: Get a document (requests + per-signer status)
-      tags: *a290
+      tags: *a298
   /v1/documents/{id}/signature-requests:
     post:
       description: Requires documents:create AND ownership of the document (else 403).
@@ -7502,15 +7579,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SignatureRequestResponse"
-        "400": *a283
-        "401": *a284
-        "403": *a285
-        "404": *a286
-        "409": *a287
-        "422": *a288
-      security: *a289
+        "400": *a291
+        "401": *a292
+        "403": *a293
+        "404": *a294
+        "409": *a295
+        "422": *a296
+      security: *a297
       summary: Share + request a signature from one or many recipients
-      tags: *a290
+      tags: *a298
   /v1/signature-requests/{id}/sign:
     post:
       description: Authenticated; the caller must be a recipient of this request (else
@@ -7537,46 +7614,46 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SignActionResultResponse"
-        "400": &a291
+        "400": &a299
           description: Bad Request — validation failed
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "401": &a292
+        "401": &a300
           description: Unauthorized — missing/invalid token
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "403": &a293
+        "403": &a301
           description: Forbidden — RBAC denied
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "404": &a294
+        "404": &a302
           description: Not Found
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "409": &a295
+        "409": &a303
           description: Conflict — invalid state transition
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "422": &a296
+        "422": &a304
           description: Unprocessable Entity — domain rule violated
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-      security: &a297
+      security: &a305
         - bearer: []
       summary: Sign or decline a signature request
-      tags: &a298
+      tags: &a306
         - Documents & E-Signature
   /v1/signature-requests/{id}/sign-upload:
     post:
@@ -7607,15 +7684,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SignActionResultResponse"
-        "400": *a291
-        "401": *a292
-        "403": *a293
-        "404": *a294
-        "409": *a295
-        "422": *a296
-      security: *a297
+        "400": *a299
+        "401": *a300
+        "403": *a301
+        "404": *a302
+        "409": *a303
+        "422": *a304
+      security: *a305
       summary: Complete your signature by uploading an externally-signed PDF
-      tags: *a298
+      tags: *a306
   /v1/signature-requests/{id}/cancel:
     post:
       description: Authenticated; only the requester, the document owner, or an admin
@@ -7634,15 +7711,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CancelSignatureResultResponse"
-        "400": *a291
-        "401": *a292
-        "403": *a293
-        "404": *a294
-        "409": *a295
-        "422": *a296
-      security: *a297
+        "400": *a299
+        "401": *a300
+        "403": *a301
+        "404": *a302
+        "409": *a303
+        "422": *a304
+      security: *a305
       summary: Cancel a signature request
-      tags: *a298
+      tags: *a306
   /v1/signatures/{id}/file-url:
     get:
       description: Authenticated; visible to the document owner, a recipient, or an
@@ -7738,46 +7815,46 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StagedImportResponse"
-        "400": &a299
+        "400": &a307
           description: Bad Request — validation failed
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "401": &a300
+        "401": &a308
           description: Unauthorized — missing/invalid token
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "403": &a301
+        "403": &a309
           description: Forbidden — RBAC denied
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "404": &a302
+        "404": &a310
           description: Not Found
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "409": &a303
+        "409": &a311
           description: Conflict — invalid state transition
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "422": &a304
+        "422": &a312
           description: Unprocessable Entity — domain rule violated
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-      security: &a305
+      security: &a313
         - bearer: []
       summary: Upload + stage an import batch (Excel/CSV)
-      tags: &a306
+      tags: &a314
         - Data Import & Integration
     get:
       description: Requires import:view.
@@ -7829,15 +7906,15 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/ImportBatchResponse"
-        "400": *a299
-        "401": *a300
-        "403": *a301
-        "404": *a302
-        "409": *a303
-        "422": *a304
-      security: *a305
+        "400": *a307
+        "401": *a308
+        "403": *a309
+        "404": *a310
+        "409": *a311
+        "422": *a312
+      security: *a313
       summary: Import/migration history
-      tags: *a306
+      tags: *a314
   /v1/imports/preview:
     post:
       description: Requires import:create. Runs the SAME parse → map → clean →
@@ -7875,15 +7952,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ImportPreviewResponse"
-        "400": *a299
-        "401": *a300
-        "403": *a301
-        "404": *a302
-        "409": *a303
-        "422": *a304
-      security: *a305
+        "400": *a307
+        "401": *a308
+        "403": *a309
+        "404": *a310
+        "409": *a311
+        "422": *a312
+      security: *a313
       summary: Dry-run an import file (no batch, nothing stored)
-      tags: *a306
+      tags: *a314
   /v1/imports/{id}:
     get:
       description: Requires import:view. Rows with match status, counts, and reconcile
@@ -7902,15 +7979,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ImportBatchDetailResponse"
-        "400": *a299
-        "401": *a300
-        "403": *a301
-        "404": *a302
-        "409": *a303
-        "422": *a304
-      security: *a305
+        "400": *a307
+        "401": *a308
+        "403": *a309
+        "404": *a310
+        "409": *a311
+        "422": *a312
+      security: *a313
       summary: Preview a staged batch
-      tags: *a306
+      tags: *a314
   /v1/imports/{id}/error-report:
     get:
       description: Requires import:view. The unmatched/duplicate/error rows for
@@ -7925,15 +8002,15 @@ paths:
       responses:
         "200":
           description: ""
-        "400": *a299
-        "401": *a300
-        "403": *a301
-        "404": *a302
-        "409": *a303
-        "422": *a304
-      security: *a305
+        "400": *a307
+        "401": *a308
+        "403": *a309
+        "404": *a310
+        "409": *a311
+        "422": *a312
+      security: *a313
       summary: Download a CSV of the rows still needing attention
-      tags: *a306
+      tags: *a314
   /v1/imports/{id}/remap:
     post:
       description: Requires import:edit. Re-maps + re-cleans + re-classifies the
@@ -7958,15 +8035,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StagedImportResponse"
-        "400": *a299
-        "401": *a300
-        "403": *a301
-        "404": *a302
-        "409": *a303
-        "422": *a304
-      security: *a305
+        "400": *a307
+        "401": *a308
+        "403": *a309
+        "404": *a310
+        "409": *a311
+        "422": *a312
+      security: *a313
       summary: Re-apply a mapping to the staged rows
-      tags: *a306
+      tags: *a314
   /v1/imports/{id}/reconcile:
     post:
       description: "Requires import:edit. Resolutions: match / edit / ignore.
@@ -7991,15 +8068,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ImportBatchResponse"
-        "400": *a299
-        "401": *a300
-        "403": *a301
-        "404": *a302
-        "409": *a303
-        "422": *a304
-      security: *a305
+        "400": *a307
+        "401": *a308
+        "403": *a309
+        "404": *a310
+        "409": *a311
+        "422": *a312
+      security: *a313
       summary: Resolve unmatched/ambiguous rows
-      tags: *a306
+      tags: *a314
   /v1/imports/{id}/rows/{rowId}/import:
     post:
       description: Requires import:approve. Applies the corrected values, re-checks
@@ -8031,15 +8108,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ImportSingleRowResponse"
-        "400": *a299
-        "401": *a300
-        "403": *a301
-        "404": *a302
-        "409": *a303
-        "422": *a304
-      security: *a305
+        "400": *a307
+        "401": *a308
+        "403": *a309
+        "404": *a310
+        "409": *a311
+        "422": *a312
+      security: *a313
       summary: Fix and import one skipped row of a committed import (2026-11-30)
-      tags: *a306
+      tags: *a314
   /v1/imports/{id}/commit:
     post:
       description: Requires import:approve. Blocked (422) while any row is unresolved
@@ -8059,15 +8136,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ImportBatchResponse"
-        "400": *a299
-        "401": *a300
-        "403": *a301
-        "404": *a302
-        "409": *a303
-        "422": *a304
-      security: *a305
+        "400": *a307
+        "401": *a308
+        "403": *a309
+        "404": *a310
+        "409": *a311
+        "422": *a312
+      security: *a313
       summary: Commit the batch (atomic + idempotent; reconcile-gated)
-      tags: *a306
+      tags: *a314
   /v1/import-mappings:
     get:
       description: Requires import:view.
@@ -8097,142 +8174,6 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/ImportFieldMappingResponse"
-        "400": &a307
-          description: Bad Request — validation failed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "401": &a308
-          description: Unauthorized — missing/invalid token
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "403": &a309
-          description: Forbidden — RBAC denied
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "404": &a310
-          description: Not Found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "409": &a311
-          description: Conflict — invalid state transition
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "422": &a312
-          description: Unprocessable Entity — domain rule violated
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-      security: &a313
-        - bearer: []
-      summary: List saved field mappings
-      tags: &a314
-        - Data Import & Integration
-    post:
-      description: Requires import:create.
-      operationId: ImportMappingsController_create_v1
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateMappingDto"
-      responses:
-        "201":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ImportFieldMappingResponse"
-        "400": *a307
-        "401": *a308
-        "403": *a309
-        "404": *a310
-        "409": *a311
-        "422": *a312
-      security: *a313
-      summary: Save a reusable field mapping
-      tags: *a314
-  /v1/import-mappings/{id}:
-    patch:
-      description: Requires import:edit.
-      operationId: ImportMappingsController_update_v1
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/UpdateMappingDto"
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ImportFieldMappingResponse"
-        "400": *a307
-        "401": *a308
-        "403": *a309
-        "404": *a310
-        "409": *a311
-        "422": *a312
-      security: *a313
-      summary: Update a saved field mapping
-      tags: *a314
-    delete:
-      description: Requires import:edit.
-      operationId: ImportMappingsController_remove_v1
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SuccessResponse"
-        "400": *a307
-        "401": *a308
-        "403": *a309
-        "404": *a310
-        "409": *a311
-        "422": *a312
-      security: *a313
-      summary: Delete a saved field mapping
-      tags: *a314
-  /v1/dashboards/rep:
-    get:
-      description: Authenticated; scoped to the caller’s own rep.
-      operationId: DashboardsController_rep_v1
-      parameters: []
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/RepDashboardResponse"
         "400": &a315
           description: Bad Request — validation failed
           content:
@@ -8271,13 +8212,96 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
       security: &a321
         - bearer: []
-      summary: Rep's own dashboard
+      summary: List saved field mappings
       tags: &a322
-        - Reporting & Dashboards
-  /v1/dashboards/manager:
+        - Data Import & Integration
+    post:
+      description: Requires import:create.
+      operationId: ImportMappingsController_create_v1
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMappingDto"
+      responses:
+        "201":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportFieldMappingResponse"
+        "400": *a315
+        "401": *a316
+        "403": *a317
+        "404": *a318
+        "409": *a319
+        "422": *a320
+      security: *a321
+      summary: Save a reusable field mapping
+      tags: *a322
+  /v1/import-mappings/{id}:
+    patch:
+      description: Requires import:edit.
+      operationId: ImportMappingsController_update_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMappingDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportFieldMappingResponse"
+        "400": *a315
+        "401": *a316
+        "403": *a317
+        "404": *a318
+        "409": *a319
+        "422": *a320
+      security: *a321
+      summary: Update a saved field mapping
+      tags: *a322
+    delete:
+      description: Requires import:edit.
+      operationId: ImportMappingsController_remove_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
+        "400": *a315
+        "401": *a316
+        "403": *a317
+        "404": *a318
+        "409": *a319
+        "422": *a320
+      security: *a321
+      summary: Delete a saved field mapping
+      tags: *a322
+  /v1/dashboards/rep:
     get:
-      description: Requires reports:view; scoped to the caller’s roster (bare rep → 403).
-      operationId: DashboardsController_manager_v1
+      description: Authenticated; scoped to the caller’s own rep.
+      operationId: DashboardsController_rep_v1
       parameters: []
       responses:
         "200":
@@ -8285,144 +8309,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ManagerDashboardResponse"
-        "400": *a315
-        "401": *a316
-        "403": *a317
-        "404": *a318
-        "409": *a319
-        "422": *a320
-      security: *a321
-      summary: Manager dashboard
-      tags: *a322
-  /v1/dashboards/business:
-    get:
-      description: Requires reports:business (Super Admin only).
-      operationId: DashboardsController_business_v1
-      parameters:
-        - name: pay_period_id
-          required: false
-          in: query
-          description: Restrict to one pay period.
-          schema:
-            type: string
-        - name: date_from
-          required: false
-          in: query
-          schema:
-            example: 2026-01-01
-            type: string
-        - name: date_to
-          required: false
-          in: query
-          schema:
-            example: 2026-03-31
-            type: string
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BusinessDashboardResponse"
-        "400": *a315
-        "401": *a316
-        "403": *a317
-        "404": *a318
-        "409": *a319
-        "422": *a320
-      security: *a321
-      summary: Business / executive dashboard
-      tags: *a322
-  /v1/dashboards/business/trends:
-    get:
-      description: Requires reports:business (Super Admin). Headline series +
-        by-product / by-client / tier breakdowns over the last N periods.
-      operationId: DashboardsController_businessTrends_v1
-      parameters:
-        - name: periods
-          required: false
-          in: query
-          description: How many recent pay periods to return.
-          schema:
-            minimum: 1
-            maximum: 24
-            default: 6
-            type: number
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BusinessTrendsResponse"
-        "400": *a315
-        "401": *a316
-        "403": *a317
-        "404": *a318
-        "409": *a319
-        "422": *a320
-      security: *a321
-      summary: Cross-period business trends
-      tags: *a322
-  /v1/dashboards/admin:
-    get:
-      description: Requires reports:view AND Admin/Super Admin.
-      operationId: DashboardsController_admin_v1
-      parameters: []
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AdminDashboardResponse"
-        "400": *a315
-        "401": *a316
-        "403": *a317
-        "404": *a318
-        "409": *a319
-        "422": *a320
-      security: *a321
-      summary: Admin operational home (queues)
-      tags: *a322
-  /v1/margin/per-sale:
-    get:
-      description: Super Admin only. Both sides are FROZEN (issued statement lines and
-        finalized payroll lines), joined in memory on sale_id — there is no
-        database relation between the two rate streams (#3). Rows carry their
-        document currency and are never converted (#12).
-      operationId: MarginController_perSale_v1
-      parameters:
-        - name: from
-          required: true
-          in: query
-          description: Inclusive start of the sale-date range.
-          schema:
-            example: 2026-03-01
-            type: string
-        - name: to
-          required: true
-          in: query
-          description: Inclusive end of the sale-date range.
-          schema:
-            example: 2026-03-31
-            type: string
-        - name: client_id
-          required: false
-          in: query
-          description: Narrow to one client.
-          schema:
-            type: string
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/MarginRowResponse"
+                $ref: "#/components/schemas/RepDashboardResponse"
         "400": &a323
           description: Bad Request — validation failed
           content:
@@ -8461,8 +8348,198 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
       security: &a329
         - bearer: []
-      summary: Per-sale margin — client bill vs rep pay, and the spread
+      summary: Rep's own dashboard
       tags: &a330
+        - Reporting & Dashboards
+  /v1/dashboards/manager:
+    get:
+      description: Requires reports:view; scoped to the caller’s roster (bare rep → 403).
+      operationId: DashboardsController_manager_v1
+      parameters: []
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagerDashboardResponse"
+        "400": *a323
+        "401": *a324
+        "403": *a325
+        "404": *a326
+        "409": *a327
+        "422": *a328
+      security: *a329
+      summary: Manager dashboard
+      tags: *a330
+  /v1/dashboards/business:
+    get:
+      description: Requires reports:business (Super Admin only).
+      operationId: DashboardsController_business_v1
+      parameters:
+        - name: pay_period_id
+          required: false
+          in: query
+          description: Restrict to one pay period.
+          schema:
+            type: string
+        - name: date_from
+          required: false
+          in: query
+          schema:
+            example: 2026-01-01
+            type: string
+        - name: date_to
+          required: false
+          in: query
+          schema:
+            example: 2026-03-31
+            type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessDashboardResponse"
+        "400": *a323
+        "401": *a324
+        "403": *a325
+        "404": *a326
+        "409": *a327
+        "422": *a328
+      security: *a329
+      summary: Business / executive dashboard
+      tags: *a330
+  /v1/dashboards/business/trends:
+    get:
+      description: Requires reports:business (Super Admin). Headline series +
+        by-product / by-client / tier breakdowns over the last N periods.
+      operationId: DashboardsController_businessTrends_v1
+      parameters:
+        - name: periods
+          required: false
+          in: query
+          description: How many recent pay periods to return.
+          schema:
+            minimum: 1
+            maximum: 24
+            default: 6
+            type: number
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessTrendsResponse"
+        "400": *a323
+        "401": *a324
+        "403": *a325
+        "404": *a326
+        "409": *a327
+        "422": *a328
+      security: *a329
+      summary: Cross-period business trends
+      tags: *a330
+  /v1/dashboards/admin:
+    get:
+      description: Requires reports:view AND Admin/Super Admin.
+      operationId: DashboardsController_admin_v1
+      parameters: []
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminDashboardResponse"
+        "400": *a323
+        "401": *a324
+        "403": *a325
+        "404": *a326
+        "409": *a327
+        "422": *a328
+      security: *a329
+      summary: Admin operational home (queues)
+      tags: *a330
+  /v1/margin/per-sale:
+    get:
+      description: Super Admin only. Both sides are FROZEN (issued statement lines and
+        finalized payroll lines), joined in memory on sale_id — there is no
+        database relation between the two rate streams (#3). Rows carry their
+        document currency and are never converted (#12).
+      operationId: MarginController_perSale_v1
+      parameters:
+        - name: from
+          required: true
+          in: query
+          description: Inclusive start of the sale-date range.
+          schema:
+            example: 2026-03-01
+            type: string
+        - name: to
+          required: true
+          in: query
+          description: Inclusive end of the sale-date range.
+          schema:
+            example: 2026-03-31
+            type: string
+        - name: client_id
+          required: false
+          in: query
+          description: Narrow to one client.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MarginRowResponse"
+        "400": &a331
+          description: Bad Request — validation failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "401": &a332
+          description: Unauthorized — missing/invalid token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "403": &a333
+          description: Forbidden — RBAC denied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "404": &a334
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "409": &a335
+          description: Conflict — invalid state transition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "422": &a336
+          description: Unprocessable Entity — domain rule violated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+      security: &a337
+        - bearer: []
+      summary: Per-sale margin — client bill vs rep pay, and the spread
+      tags: &a338
         - Reporting & Dashboards
   /v1/margin/rollup:
     get:
@@ -8509,15 +8586,15 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/MarginGroupResponse"
-        "400": *a323
-        "401": *a324
-        "403": *a325
-        "404": *a326
-        "409": *a327
-        "422": *a328
-      security: *a329
+        "400": *a331
+        "401": *a332
+        "403": *a333
+        "404": *a334
+        "409": *a335
+        "422": *a336
+      security: *a337
       summary: Margin rolled up by product, client or rep
-      tags: *a330
+      tags: *a338
   /v1/margin/rates-in-force:
     get:
       description: Super Admin only. Answers what we charge and what we pay for a
@@ -8547,15 +8624,15 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/RateInForceResponse"
-        "400": *a323
-        "401": *a324
-        "403": *a325
-        "404": *a326
-        "409": *a327
-        "422": *a328
-      security: *a329
+        "400": *a331
+        "401": *a332
+        "403": *a333
+        "404": *a334
+        "409": *a335
+        "422": *a336
+      security: *a337
       summary: Client rate and rep rate side by side, with their effective dates
-      tags: *a330
+      tags: *a338
   /v1/export-layouts/registry:
     get:
       description: "Requires reports:view. This is the #3 boundary made visible: the
@@ -8573,47 +8650,47 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/ExportRegistryEntryResponse"
-        "400": &a331
+        "400": &a339
           description: Bad Request — validation failed
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "401": &a332
+        "401": &a340
           description: Unauthorized — missing/invalid token
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "403": &a333
+        "403": &a341
           description: Forbidden — RBAC denied
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "404": &a334
+        "404": &a342
           description: Not Found
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "409": &a335
+        "409": &a343
           description: Conflict — invalid state transition
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "422": &a336
+        "422": &a344
           description: Unprocessable Entity — domain rule violated
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-      security: &a337
+      security: &a345
         - bearer: []
       summary: The fields each report type may put in a column, plus its default
         layout and a sample row
-      tags: &a338
+      tags: &a346
         - Reporting & Dashboards
   /v1/export-layouts:
     get:
@@ -8635,15 +8712,15 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/ExportLayoutResponse"
-        "400": *a331
-        "401": *a332
-        "403": *a333
-        "404": *a334
-        "409": *a335
-        "422": *a336
-      security: *a337
+        "400": *a339
+        "401": *a340
+        "403": *a341
+        "404": *a342
+        "409": *a343
+        "422": *a344
+      security: *a345
       summary: List saved export layouts
-      tags: *a338
+      tags: *a346
     post:
       description: Requires settings:edit. Validated against the registry BEFORE it is
         stored — an unrenderable layout never reaches the database, so a
@@ -8665,15 +8742,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExportLayoutResponse"
-        "400": *a331
-        "401": *a332
-        "403": *a333
-        "404": *a334
-        "409": *a335
-        "422": *a336
-      security: *a337
+        "400": *a339
+        "401": *a340
+        "403": *a341
+        "404": *a342
+        "409": *a343
+        "422": *a344
+      security: *a345
       summary: Save an export layout
-      tags: *a338
+      tags: *a346
   /v1/export-layouts/{id}:
     delete:
       description: Requires settings:edit. Deactivates rather than deletes — an issued
@@ -8693,15 +8770,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExportLayoutResponse"
-        "400": *a331
-        "401": *a332
-        "403": *a333
-        "404": *a334
-        "409": *a335
-        "422": *a336
-      security: *a337
+        "400": *a339
+        "401": *a340
+        "403": *a341
+        "404": *a342
+        "409": *a343
+        "422": *a344
+      security: *a345
       summary: Deactivate an export layout
-      tags: *a338
+      tags: *a346
   /v1/leaderboard:
     get:
       description: Requires reports:view. Ranked by approved internet activations,
@@ -8785,88 +8862,6 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/SalesTargetResponse"
-        "400": &a339
-          description: Bad Request — validation failed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "401": &a340
-          description: Unauthorized — missing/invalid token
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "403": &a341
-          description: Forbidden — RBAC denied
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "404": &a342
-          description: Not Found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "409": &a343
-          description: Conflict — invalid state transition
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "422": &a344
-          description: Unprocessable Entity — domain rule violated
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-      security: &a345
-        - bearer: []
-      summary: List sales targets (scoped)
-      tags: &a346
-        - Reporting & Dashboards
-    put:
-      description: Requires hrm:edit; a manager may only set targets for reps they manage.
-      operationId: TargetsController_set_v1
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SetSalesTargetDto"
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SalesTargetResponse"
-        "400": *a339
-        "401": *a340
-        "403": *a341
-        "404": *a342
-        "409": *a343
-        "422": *a344
-      security: *a345
-      summary: Set / replace a rep target for a period
-      tags: *a346
-  /v1/report-exports:
-    get:
-      description: Latest 50 recorded exports — own records for non-admin callers, all
-        for Admin/Super Admin.
-      operationId: ReportExportsController_list_v1
-      parameters: []
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/ReportExportResponse"
         "400": &a347
           description: Bad Request — validation failed
           content:
@@ -8905,8 +8900,90 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
       security: &a353
         - bearer: []
-      summary: List recent report exports
+      summary: List sales targets (scoped)
       tags: &a354
+        - Reporting & Dashboards
+    put:
+      description: Requires hrm:edit; a manager may only set targets for reps they manage.
+      operationId: TargetsController_set_v1
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetSalesTargetDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SalesTargetResponse"
+        "400": *a347
+        "401": *a348
+        "403": *a349
+        "404": *a350
+        "409": *a351
+        "422": *a352
+      security: *a353
+      summary: Set / replace a rep target for a period
+      tags: *a354
+  /v1/report-exports:
+    get:
+      description: Latest 50 recorded exports — own records for non-admin callers, all
+        for Admin/Super Admin.
+      operationId: ReportExportsController_list_v1
+      parameters: []
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ReportExportResponse"
+        "400": &a355
+          description: Bad Request — validation failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "401": &a356
+          description: Unauthorized — missing/invalid token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "403": &a357
+          description: Forbidden — RBAC denied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "404": &a358
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "409": &a359
+          description: Conflict — invalid state transition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "422": &a360
+          description: Unprocessable Entity — domain rule violated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+      security: &a361
+        - bearer: []
+      summary: List recent report exports
+      tags: &a362
         - Reporting & Dashboards
     post:
       description: Authenticated; the permission is enforced PER report type in the
@@ -8928,15 +9005,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReportExportResponse"
-        "400": *a347
-        "401": *a348
-        "403": *a349
-        "404": *a350
-        "409": *a351
-        "422": *a352
-      security: *a353
+        "400": *a355
+        "401": *a356
+        "403": *a357
+        "404": *a358
+        "409": *a359
+        "422": *a360
+      security: *a361
       summary: Record an on-demand report export
-      tags: *a354
+      tags: *a362
   /v1/notifications:
     get:
       description: Authenticated; only the caller’s own. Paginated
@@ -8987,190 +9064,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NotificationPageResponse"
-        "400": &a355
-          description: Bad Request — validation failed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "401": &a356
-          description: Unauthorized — missing/invalid token
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "403": &a357
-          description: Forbidden — RBAC denied
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "404": &a358
-          description: Not Found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "409": &a359
-          description: Conflict — invalid state transition
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "422": &a360
-          description: Unprocessable Entity — domain rule violated
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelopeDto"
-      security: &a361
-        - bearer: []
-      summary: My notifications
-      tags: &a362
-        - Reporting & Dashboards
-  /v1/notifications/unread-count:
-    get:
-      description: Authenticated; for the top-bar bell badge (polled).
-      operationId: NotificationsController_unreadCount_v1
-      parameters: []
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/UnreadCountResponse"
-        "400": *a355
-        "401": *a356
-        "403": *a357
-        "404": *a358
-        "409": *a359
-        "422": *a360
-      security: *a361
-      summary: My unread count
-      tags: *a362
-  /v1/notifications/mark-all-read:
-    post:
-      description: Authenticated; marks all the caller’s unread notifications read.
-      operationId: NotificationsController_markAllRead_v1
-      parameters: []
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BulkMarkResultResponse"
-        "400": *a355
-        "401": *a356
-        "403": *a357
-        "404": *a358
-        "409": *a359
-        "422": *a360
-      security: *a361
-      summary: Mark all read
-      tags: *a362
-  /v1/notifications/mark-read:
-    post:
-      description: Authenticated; own-scoped bulk toggle.
-      operationId: NotificationsController_bulkMark_v1
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/BulkMarkDto"
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BulkMarkResultResponse"
-        "400": *a355
-        "401": *a356
-        "403": *a357
-        "404": *a358
-        "409": *a359
-        "422": *a360
-      security: *a361
-      summary: Bulk mark read/unread
-      tags: *a362
-  /v1/notifications/broadcast:
-    post:
-      description: Requires notifications:broadcast (Super Admin). Fans out to a role
-        / specific users / everyone.
-      operationId: NotificationsController_broadcast_v1
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/BroadcastDto"
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BroadcastResultResponse"
-        "400": *a355
-        "401": *a356
-        "403": *a357
-        "404": *a358
-        "409": *a359
-        "422": *a360
-      security: *a361
-      summary: Send a manual broadcast
-      tags: *a362
-  /v1/notifications/{id}:
-    patch:
-      description: Authenticated; only the caller’s own.
-      operationId: NotificationsController_setReadState_v1
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/MarkNotificationDto"
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AppNotificationResponse"
-        "400": *a355
-        "401": *a356
-        "403": *a357
-        "404": *a358
-        "409": *a359
-        "422": *a360
-      security: *a361
-      summary: Mark a notification read/unread
-      tags: *a362
-  /v1/notification-settings:
-    get:
-      description: Requires settings:view (Super Admin).
-      operationId: NotificationSettingsController_list_v1
-      parameters: []
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/NotificationSettingResponse"
         "400": &a363
           description: Bad Request — validation failed
           content:
@@ -9209,20 +9102,143 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
       security: &a369
         - bearer: []
-      summary: Notification event settings
+      summary: My notifications
       tags: &a370
         - Reporting & Dashboards
-    patch:
-      description: Requires settings:edit (Super Admin). Per-event in-app/email
-        toggles; NO per-user override.
-      operationId: NotificationSettingsController_update_v1
+  /v1/notifications/unread-count:
+    get:
+      description: Authenticated; for the top-bar bell badge (polled).
+      operationId: NotificationsController_unreadCount_v1
+      parameters: []
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnreadCountResponse"
+        "400": *a363
+        "401": *a364
+        "403": *a365
+        "404": *a366
+        "409": *a367
+        "422": *a368
+      security: *a369
+      summary: My unread count
+      tags: *a370
+  /v1/notifications/mark-all-read:
+    post:
+      description: Authenticated; marks all the caller’s unread notifications read.
+      operationId: NotificationsController_markAllRead_v1
+      parameters: []
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkMarkResultResponse"
+        "400": *a363
+        "401": *a364
+        "403": *a365
+        "404": *a366
+        "409": *a367
+        "422": *a368
+      security: *a369
+      summary: Mark all read
+      tags: *a370
+  /v1/notifications/mark-read:
+    post:
+      description: Authenticated; own-scoped bulk toggle.
+      operationId: NotificationsController_bulkMark_v1
       parameters: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpdateNotificationSettingsDto"
+              $ref: "#/components/schemas/BulkMarkDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkMarkResultResponse"
+        "400": *a363
+        "401": *a364
+        "403": *a365
+        "404": *a366
+        "409": *a367
+        "422": *a368
+      security: *a369
+      summary: Bulk mark read/unread
+      tags: *a370
+  /v1/notifications/broadcast:
+    post:
+      description: Requires notifications:broadcast (Super Admin). Fans out to a role
+        / specific users / everyone.
+      operationId: NotificationsController_broadcast_v1
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BroadcastDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BroadcastResultResponse"
+        "400": *a363
+        "401": *a364
+        "403": *a365
+        "404": *a366
+        "409": *a367
+        "422": *a368
+      security: *a369
+      summary: Send a manual broadcast
+      tags: *a370
+  /v1/notifications/{id}:
+    patch:
+      description: Authenticated; only the caller’s own.
+      operationId: NotificationsController_setReadState_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarkNotificationDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppNotificationResponse"
+        "400": *a363
+        "401": *a364
+        "403": *a365
+        "404": *a366
+        "409": *a367
+        "422": *a368
+      security: *a369
+      summary: Mark a notification read/unread
+      tags: *a370
+  /v1/notification-settings:
+    get:
+      description: Requires settings:view (Super Admin).
+      operationId: NotificationSettingsController_list_v1
+      parameters: []
       responses:
         "200":
           description: ""
@@ -9232,34 +9248,6 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/NotificationSettingResponse"
-        "400": *a363
-        "401": *a364
-        "403": *a365
-        "404": *a366
-        "409": *a367
-        "422": *a368
-      security: *a369
-      summary: Configure event×channel settings
-      tags: *a370
-  /v1/chatbot/query:
-    post:
-      description: Authenticated. Answers from Redwave data within the caller’s scope
-        only (AI model when enabled, else the keyword assistant).
-      operationId: ChatbotController_query_v1
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ChatbotQueryDto"
-      responses:
-        "201":
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ChatResponse"
         "400": &a371
           description: Bad Request — validation failed
           content:
@@ -9298,8 +9286,97 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
       security: &a377
         - bearer: []
-      summary: Ask the read-only assistant
+      summary: Notification event settings
       tags: &a378
+        - Reporting & Dashboards
+    patch:
+      description: Requires settings:edit (Super Admin). Per-event in-app/email
+        toggles; NO per-user override.
+      operationId: NotificationSettingsController_update_v1
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateNotificationSettingsDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/NotificationSettingResponse"
+        "400": *a371
+        "401": *a372
+        "403": *a373
+        "404": *a374
+        "409": *a375
+        "422": *a376
+      security: *a377
+      summary: Configure event×channel settings
+      tags: *a378
+  /v1/chatbot/query:
+    post:
+      description: Authenticated. Answers from Redwave data within the caller’s scope
+        only (AI model when enabled, else the keyword assistant).
+      operationId: ChatbotController_query_v1
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatbotQueryDto"
+      responses:
+        "201":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatResponse"
+        "400": &a379
+          description: Bad Request — validation failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "401": &a380
+          description: Unauthorized — missing/invalid token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "403": &a381
+          description: Forbidden — RBAC denied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "404": &a382
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "409": &a383
+          description: Conflict — invalid state transition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+        "422": &a384
+          description: Unprocessable Entity — domain rule violated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelopeDto"
+      security: &a385
+        - bearer: []
+      summary: Ask the read-only assistant
+      tags: &a386
         - Reporting & Dashboards
   /v1/chatbot/status:
     get:
@@ -9313,15 +9390,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ChatbotStatusResponse"
-        "400": *a371
-        "401": *a372
-        "403": *a373
-        "404": *a374
-        "409": *a375
-        "422": *a376
-      security: *a377
+        "400": *a379
+        "401": *a380
+        "403": *a381
+        "404": *a382
+        "409": *a383
+        "422": *a384
+      security: *a385
       summary: Assistant mode
-      tags: *a378
+      tags: *a386
   /v1/chatbot/config:
     get:
       description: settings:view. The API key itself is never returned.
@@ -9334,15 +9411,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ChatbotConfigResponse"
-        "400": *a371
-        "401": *a372
-        "403": *a373
-        "404": *a374
-        "409": *a375
-        "422": *a376
-      security: *a377
+        "400": *a379
+        "401": *a380
+        "403": *a381
+        "404": *a382
+        "409": *a383
+        "422": *a384
+      security: *a385
       summary: Assistant settings
-      tags: *a378
+      tags: *a386
     patch:
       description: settings:edit, Super Admin only. Audited.
       operationId: ChatbotController_updateConfig_v1
@@ -9360,15 +9437,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ChatbotConfigResponse"
-        "400": *a371
-        "401": *a372
-        "403": *a373
-        "404": *a374
-        "409": *a375
-        "422": *a376
-      security: *a377
+        "400": *a379
+        "401": *a380
+        "403": *a381
+        "404": *a382
+        "409": *a383
+        "422": *a384
+      security: *a385
       summary: Update assistant settings
-      tags: *a378
+      tags: *a386
   /v1/search:
     get:
       description: Authenticated. RBAC-scoped per entity (reps need hrm:view, clients
@@ -9575,46 +9652,46 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StatementTieOutResponse"
-        "400": &a379
+        "400": &a387
           description: Bad Request — validation failed
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "401": &a380
+        "401": &a388
           description: Unauthorized — missing/invalid token
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "403": &a381
+        "403": &a389
           description: Forbidden — RBAC denied
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "404": &a382
+        "404": &a390
           description: Not Found
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "409": &a383
+        "409": &a391
           description: Conflict — invalid state transition
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-        "422": &a384
+        "422": &a392
           description: Unprocessable Entity — domain rule violated
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
-      security: &a385
+      security: &a393
         - bearer: []
       summary: Tie a client statement to its lines and the live re-priced sales
-      tags: &a386
+      tags: &a394
         - Reconciliation
   /v1/reconciliation/expense-documents:
     get:
@@ -9641,16 +9718,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExpenseDocTieOutResponse"
-        "400": *a379
-        "401": *a380
-        "403": *a381
-        "404": *a382
-        "409": *a383
-        "422": *a384
-      security: *a385
+        "400": *a387
+        "401": *a388
+        "403": *a389
+        "404": *a390
+        "409": *a391
+        "422": *a392
+      security: *a393
       summary: Tie a client expense document to its frozen lines and the live
         re-derived expenses
-      tags: *a386
+      tags: *a394
   /v1/reconciliation/pay-runs/{id}:
     get:
       description: Requires payrun:view. Recomputes each line’s net from its
@@ -9669,15 +9746,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PayRunTieOutResponse"
-        "400": *a379
-        "401": *a380
-        "403": *a381
-        "404": *a382
-        "409": *a383
-        "422": *a384
-      security: *a385
+        "400": *a387
+        "401": *a388
+        "403": *a389
+        "404": *a390
+        "409": *a391
+        "422": *a392
+      security: *a393
       summary: Tie a pay run to its lines (net = components; run total = Σ net)
-      tags: *a386
+      tags: *a394
 info:
   title: Redwave ERP / HRM API
   description: Versioned REST contract for the Redwave platform. Each protected
@@ -10471,7 +10548,7 @@ components:
           type: string
         address_province:
           type: string
-          enum: &a388
+          enum: &a396
             - AB
             - BC
             - MB
@@ -10490,7 +10567,7 @@ components:
           example: R3G 0T7
         jacket_size:
           type: string
-          enum: &a387
+          enum: &a395
             - XS
             - S
             - M
@@ -10500,7 +10577,7 @@ components:
             - 3XL
         tshirt_size:
           type: string
-          enum: *a387
+          enum: *a395
     MyProfileRequestResponse:
       type: object
       properties:
@@ -11163,7 +11240,7 @@ components:
           type: string
         status:
           type: string
-          enum: &a389
+          enum: &a397
             - active
             - terminated
         hire_date:
@@ -11327,7 +11404,7 @@ components:
           nullable: true
         address_province:
           type: string
-          enum: *a388
+          enum: *a396
           nullable: true
         address_postal:
           type: object
@@ -11343,11 +11420,11 @@ components:
             check. Empty string or null clears it.
         jacket_size:
           type: string
-          enum: *a387
+          enum: *a395
           nullable: true
         tshirt_size:
           type: string
-          enum: *a387
+          enum: *a395
           nullable: true
         banking:
           nullable: true
@@ -11465,7 +11542,7 @@ components:
           nullable: true
         address_province:
           type: string
-          enum: *a388
+          enum: *a396
           nullable: true
         address_postal:
           type: object
@@ -11481,11 +11558,11 @@ components:
             check. Empty string or null clears it.
         jacket_size:
           type: string
-          enum: *a387
+          enum: *a395
           nullable: true
         tshirt_size:
           type: string
-          enum: *a387
+          enum: *a395
           nullable: true
         banking:
           nullable: true
@@ -11951,7 +12028,7 @@ components:
           type: string
         status:
           type: string
-          enum: *a389
+          enum: *a397
         hire_date:
           type: string
           format: date-time
@@ -12397,7 +12474,7 @@ components:
             validation.
         sale_type:
           type: string
-          enum: &a390
+          enum: &a398
             - regular
             - greenfield
             - mdu
@@ -12612,7 +12689,7 @@ components:
             reads it (#9).
         sale_type:
           type: string
-          enum: *a390
+          enum: *a398
           description: Regular / Greenfield / MDU / FTTN / Walleye / Drop permit.
         status:
           type: string
@@ -12819,7 +12896,7 @@ components:
       properties:
         format:
           type: string
-          enum: &a391
+          enum: &a399
             - csv
             - excel
             - pdf
@@ -12848,7 +12925,7 @@ components:
           type: boolean
         format:
           type: string
-          enum: *a391
+          enum: *a399
       required:
         - id
         - generated_at
@@ -12885,7 +12962,7 @@ components:
           example: Super Admin
         format:
           type: string
-          enum: *a391
+          enum: *a399
         filename:
           type: string
         row_count:
@@ -12970,7 +13047,7 @@ components:
             item).
         sale_type:
           type: string
-          enum: *a390
+          enum: *a398
           description: Regular (default) / Greenfield / MDU / FTTN / Walleye / Drop
             permit. Only greenfield changes the pay (#9). Wins over
             is_greenfield.
@@ -12989,7 +13066,7 @@ components:
             validating."
         sale_type:
           type: string
-          enum: *a390
+          enum: *a398
           description: Regular (default) / Greenfield / MDU / FTTN / Walleye / Drop
             permit. Only greenfield changes the pay (#9). Wins over
             is_greenfield.
@@ -13123,7 +13200,7 @@ components:
       properties:
         sale_type:
           type: string
-          enum: *a390
+          enum: *a398
           description: The sale type. Wins over is_greenfield.
         is_greenfield:
           type: boolean
@@ -13171,6 +13248,28 @@ components:
         note:
           type: string
           description: Why the edit was rejected (shown to the rep).
+    SalesSettingsResponse:
+      type: object
+      properties:
+        require_manager_validation:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+        - require_manager_validation
+        - updated_at
+    UpdateSalesSettingsDto:
+      type: object
+      properties:
+        require_manager_validation:
+          type: boolean
+          description: "true: a sale entered by hand waits as entered until the rep’s
+            manager (or an Admin) validates it. false: a clean sale is validated
+            on entry. Imports are not affected."
+      required:
+        - require_manager_validation
     ClawbackResponse:
       type: object
       properties:
@@ -13331,9 +13430,9 @@ components:
             empty string; the UI falls back to the category label.
         field_values:
           type: object
-          additionalProperties: &a392
+          additionalProperties: &a400
             type: string
-          example: &a393
+          example: &a401
             vendor: Tim Hortons
             city: Winnipeg
           description: "Per-type CAPTURE fields as a { key: value } object, keyed by the
@@ -13750,8 +13849,8 @@ components:
             empty string; the UI falls back to the category label.
         field_values:
           type: object
-          additionalProperties: *a392
-          example: *a393
+          additionalProperties: *a400
+          example: *a401
           description: "Per-type CAPTURE fields as a { key: value } object, keyed by the
             category schema (EXP-002a). METADATA ONLY — never summed into the
             amount (#1). Unknown keys are dropped server-side."
@@ -14353,7 +14452,7 @@ components:
           type: string
         kind:
           type: string
-          enum: &a394
+          enum: &a402
             - period
             - range
         display_label:
@@ -14413,7 +14512,7 @@ components:
           format: date-time
         status:
           type: string
-          enum: &a395
+          enum: &a403
             - draft
             - finalized
             - exported
@@ -14553,7 +14652,7 @@ components:
           type: string
         kind:
           type: string
-          enum: *a394
+          enum: *a402
         display_label:
           type: string
           example: "Pay period #6"
@@ -14611,7 +14710,7 @@ components:
           format: date-time
         status:
           type: string
-          enum: *a395
+          enum: *a403
         executed_by:
           type: string
         created_at:
@@ -14631,6 +14730,11 @@ components:
             Unassigned rep (an import found no rep). They are not paid until a
             rep is assigned. 0 once paid, and 0 for a one-rep or roster-scoped
             report."
+        sales_awaiting_validation:
+          type: number
+          description: "Draft only: sales in this window still waiting for validation
+            (entered). The report pays only validated sales, so these are left
+            out until validated. 0 once paid."
       required:
         - id
         - kind
@@ -14653,6 +14757,7 @@ components:
         - lines
         - sales_with_import_warnings
         - sales_without_rep
+        - sales_awaiting_validation
     RunSaleItemResponse:
       type: object
       properties:
@@ -16708,14 +16813,14 @@ components:
           type: string
         source_type:
           type: string
-          enum: &a396
+          enum: &a404
             - client_report
             - master_migration
             - balance_migration
             - sales_entry
         import_type:
           type: string
-          enum: &a397
+          enum: &a405
             - reps
             - clients
             - products
@@ -16735,7 +16840,7 @@ components:
           nullable: true
         status:
           type: string
-          enum: &a398
+          enum: &a406
             - staged
             - committed
             - failed
@@ -16756,13 +16861,13 @@ components:
           description: Decimal string — operator-provided source total.
         error_summary:
           type: object
-          additionalProperties: &a399
+          additionalProperties: &a407
             type: number
           nullable: true
           description: Counts by classification (matched/unmatched/...).
         applied_mapping:
           type: object
-          additionalProperties: &a400
+          additionalProperties: &a408
             type: string
           nullable: true
           description: "The `{ systemField: sourceColumn }` mapping actually applied to
@@ -17079,10 +17184,10 @@ components:
           type: string
         source_type:
           type: string
-          enum: *a396
+          enum: *a404
         import_type:
           type: string
-          enum: *a397
+          enum: *a405
         client_id:
           type: string
           nullable: true
@@ -17091,7 +17196,7 @@ components:
           nullable: true
         status:
           type: string
-          enum: *a398
+          enum: *a406
         total_rows:
           type: number
           example: 3
@@ -17108,12 +17213,12 @@ components:
           description: Decimal string — operator-provided source total.
         error_summary:
           type: object
-          additionalProperties: *a399
+          additionalProperties: *a407
           nullable: true
           description: Counts by classification (matched/unmatched/...).
         applied_mapping:
           type: object
-          additionalProperties: *a400
+          additionalProperties: *a408
           nullable: true
           description: "The `{ systemField: sourceColumn }` mapping actually applied to
             this batch."
@@ -17161,10 +17266,10 @@ components:
           type: string
         source_type:
           type: string
-          enum: *a396
+          enum: *a404
         import_type:
           type: string
-          enum: *a397
+          enum: *a405
         client_id:
           type: string
           nullable: true
@@ -17173,7 +17278,7 @@ components:
           nullable: true
         status:
           type: string
-          enum: *a398
+          enum: *a406
         total_rows:
           type: number
           example: 3
@@ -17190,12 +17295,12 @@ components:
           description: Decimal string — operator-provided source total.
         error_summary:
           type: object
-          additionalProperties: *a399
+          additionalProperties: *a407
           nullable: true
           description: Counts by classification (matched/unmatched/...).
         applied_mapping:
           type: object
-          additionalProperties: *a400
+          additionalProperties: *a408
           nullable: true
           description: "The `{ systemField: sourceColumn }` mapping actually applied to
             this batch."
@@ -18334,14 +18439,14 @@ components:
           type: string
         report_type:
           type: string
-          enum: &a401
+          enum: &a409
             - business_summary
             - leaderboard
             - payrun_summary
             - expense_summary
         format:
           type: string
-          enum: &a402
+          enum: &a410
             - csv
             - excel
             - pdf
@@ -18367,11 +18472,11 @@ components:
       properties:
         report_type:
           type: string
-          enum: *a401
+          enum: *a409
           description: Which report was generated.
         format:
           type: string
-          enum: *a402
+          enum: *a410
         filename:
           type: string
           maxLength: 200

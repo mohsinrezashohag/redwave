@@ -4,7 +4,7 @@
  * and the line items (product type + whether it is greenfield). The permitted actions are gated by `useCan`
  * AND the §16 lifecycle status — convenience only; the server is the real gate (CLAUDE §5). — SALE-004
  */
-import { Check, ClipboardCheck, Pencil, Sprout, Trash2 } from 'lucide-react';
+import { Check, ClipboardCheck, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -22,8 +22,8 @@ import { displayDate } from '../../../lib/format/date';
 import { productTypeLabel } from '../../../lib/format/productType';
 import { DataState } from '../../../components/data/DataState';
 import { useClients, useSaleQuery } from '../api/useSales';
-import { useDeleteSale, useSetGreenfield, useValidateSale } from '../api/useSaleMutations';
-import { SaleTypeBadge } from './GreenfieldBadge';
+import { useDeleteSale, useValidateSale } from '../api/useSaleMutations';
+import { SaleTypeControl } from './SaleTypeControl';
 import { CompleteMissingModal } from './CompleteMissingModal';
 import { DuplicateBadge } from './DuplicateBadge';
 import { duplicateReasonText, isHeldDuplicate, useCanEditSale } from '../saleGates';
@@ -46,7 +46,6 @@ export function SaleDetailView({ id }: { id: string }) {
   const query = useSaleQuery(id);
   const clients = useClients(canViewClients);
   const validate = useValidateSale();
-  const greenfield = useSetGreenfield();
   const remove = useDeleteSale();
   const approveDup = useApproveDuplicate();
   const dismissWarnings = useDismissImportWarnings();
@@ -79,20 +78,6 @@ export function SaleDetailView({ id }: { id: string }) {
       { id: sale.id },
       {
         onSuccess: () => toast({ title: 'Sale validated', tone: 'success' }),
-        onError,
-      },
-    );
-
-  const onToggleGreenfield = () =>
-    sale &&
-    greenfield.mutate(
-      { id: sale.id, body: { is_greenfield: !sale.is_greenfield } },
-      {
-        onSuccess: () =>
-          toast({
-            title: sale.is_greenfield ? 'Greenfield cleared' : 'Marked greenfield',
-            tone: 'success',
-          }),
         onError,
       },
     );
@@ -233,7 +218,7 @@ export function SaleDetailView({ id }: { id: string }) {
                 <dd className="mono">{displayDate(sale.activation_date)}</dd>
                 <dt>Sale type</dt>
                 <dd>
-                  <SaleTypeBadge type={sale.sale_type} />
+                  <SaleTypeControl sale={sale} />
                 </dd>
                 <dt>Pay period</dt>
                 <dd>
@@ -289,12 +274,6 @@ export function SaleDetailView({ id }: { id: string }) {
             {canEdit && !sale.has_pending_edit_request && (
               <Button leftIcon={<Pencil size={16} />} variant="secondary" onClick={() => navigate(`/sales/${sale.id}/edit`)}>
                 {asRequest ? 'Request edit' : 'Edit'}
-              </Button>
-            )}
-            {/* Greenfield two-step: admin confirms/clears the request before validating. — SALE-006 */}
-            {sale.status === 'entered' && canApprove && (
-              <Button leftIcon={<Sprout size={16} />} variant="secondary" onClick={onToggleGreenfield} loading={greenfield.isPending}>
-                {sale.is_greenfield ? 'Clear greenfield' : 'Mark greenfield'}
               </Button>
             )}
             {/* Delete: soft-delete, only while Entered or Validated, with sales:delete. — SALE-005 */}

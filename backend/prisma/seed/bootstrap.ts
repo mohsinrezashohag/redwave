@@ -74,7 +74,8 @@ const ADMIN_GRANTS: Grant[] = [
 ];
 
 const MANAGER_GRANTS: Grant[] = [
-  ...g('sales', 'view'),
+  // approve = validate their roster's sales and set the sale type (2026-12-25: every sale goes to the manager)
+  ...g('sales', 'view', 'approve'),
   ...g('commission', 'view'),
   ...g('expenses', 'view', 'create', 'edit', 'approve'), // EXP-001/006/007
   ...g('reports', 'view', 'export'),
@@ -95,7 +96,7 @@ const SALES_REP_GRANTS: Grant[] = [
 const ROLE_DESCRIPTIONS: Record<string, string> = {
   [BUILTIN_ROLES.SUPER_ADMIN]: 'Full access to every module and action.',
   [BUILTIN_ROLES.ADMIN]: 'Broad operational access; no role management or system settings.',
-  [BUILTIN_ROLES.MANAGER]: 'Roster-scoped: view sales/commission/reports; submit and approve expenses.',
+  [BUILTIN_ROLES.MANAGER]: 'Roster-scoped: view and validate sales; view commission/reports; submit and approve expenses.',
   [BUILTIN_ROLES.SALES_REP]: 'Own sales and expenses; view documents.',
 };
 
@@ -183,6 +184,7 @@ const NOTIFICATION_EVENT_SETTINGS: EventSetting[] = [
   { event_type: 'rate_change', in_app_enabled: true, email_enabled: false, label: 'Rate change', title_template: 'Billing rate changed', body_template: 'A {rate_kind} rate for {client_code} changed.' }, // RPT-010 — email off
   { event_type: 'import_committed', in_app_enabled: true, email_enabled: false, label: 'Import committed', title_template: 'Import committed', body_template: 'An {import_type} import was committed ({committed_count} rows).' },
   { event_type: 'duplicate_sale_flagged', in_app_enabled: true, email_enabled: false, label: 'Possible duplicate sale', title_template: 'Possible duplicate: {sale_code}', body_template: 'Sale {sale_code} has the same MPU as {original_sale_code}. Approve it or delete it before validation.' },
+  { event_type: 'sale_awaiting_validation', in_app_enabled: true, email_enabled: false, label: 'New sale to validate', title_template: 'New sale to validate: {sale_code}', body_template: '{rep_name} entered a sale for {customer_name}. Check it and validate it so it can be paid.' },
   { event_type: 'sale_edit_requested', in_app_enabled: true, email_enabled: false, label: 'Sale edit requested', title_template: 'Sale edit requested: {sale_code}', body_template: '{requester_name} asked to change sale {sale_code}.' },
   { event_type: 'sale_edit_decided', in_app_enabled: true, email_enabled: false, label: 'Sale edit decided', title_template: 'Sale edit {decision}', body_template: 'Your requested change to sale {sale_code} was {decision}. {note}' },
   { event_type: 'birthday', in_app_enabled: true, email_enabled: false, label: 'Rep birthday', title_template: 'Birthday today: {rep_name}', body_template: '{rep_name} ({rep_code}) has a birthday today.' },

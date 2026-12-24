@@ -256,7 +256,9 @@ export function SaleForm({ sale }: { sale?: Sale } = {}) {
                   description: `Sale ID ${created.sale_code} looks like ${created.duplicate_of_sale_code ?? 'another sale'}. A manager or admin will review it.`,
                   tone: 'warning',
                 }
-              : { title: 'Sale submitted', description: `Sale ID ${created.sale_code}`, tone: 'success' },
+              : created.status === 'entered'
+                ? { title: 'Sale submitted', description: `Sale ID ${created.sale_code}. Your manager will validate it before it is paid.`, tone: 'success' }
+                : { title: 'Sale submitted', description: `Sale ID ${created.sale_code}`, tone: 'success' },
           );
           leave.allowLeave();
           navigate(`/sales/${created.id}`);
@@ -270,7 +272,7 @@ export function SaleForm({ sale }: { sale?: Sale } = {}) {
     return (
       <Banner tone="warning" title="Clients unavailable">
         Entering a sale needs access to clients and products, which your role doesn&rsquo;t have. Ask an
-        administrator to grant <span className="mono">clients:view</span>.
+        administrator for access to clients.
       </Banner>
     );
   }

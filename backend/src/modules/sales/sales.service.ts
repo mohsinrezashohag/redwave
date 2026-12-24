@@ -178,7 +178,7 @@ export class SalesService {
     db: Prisma.TransactionClient | PrismaService,
     dto: CreateSaleDto,
     user: AuthUser,
-    opts: { allowIncomplete?: boolean } = {},
+    opts: { allowIncomplete?: boolean; requireValidation?: boolean } = {},
   ) {
     const repId = dto.rep_id ?? user.repId;
     if (!repId) {
@@ -244,9 +244,10 @@ export class SalesService {
       mpu_id: dto.mpu_id ?? null,
       sale_type: saleType,
       is_greenfield: isGreenfield,
-      // No per-sale validation step any more (App Review Feedback, 2026-11-28): a clean sale counts as soon as
-      // it is submitted. Only a flagged possible duplicate stays `entered`, waiting for an approver.
-      ...(duplicateOf
+      // A flagged possible duplicate always waits for an approver. A clean sale waits for its manager's
+      // validation only while the Super Admin's switch is on (2026-12-25; the import never asks, so it keeps
+      // the 2026-11-28 auto-validate). — sales-settings
+      ...(duplicateOf || opts.requireValidation
         ? { status: 'entered' as const }
         : { status: 'validated' as const, validated_by: user.id, validated_at: new Date() }),
       duplicate_of_sale_id: duplicateOf?.id ?? null,
@@ -257,7 +258,7 @@ export class SalesService {
       },
     });
 
-    return { repId, clientId: client.id, isGreenfield, saleType, base, data, duplicateOf };
+    return { repId, clientId: client.id, isGreenfield, saleType, base, data, duplicateOf, awaiting: !!duplicateOf || !!opts.requireValidation };
   }
 
   /**
@@ -332,7 +333,9 @@ export class SalesService {
   }
 
   async create(dto: CreateSaleDto, user: AuthUser) {
-    const resolved = await this.resolveSaleCreate(this.prisma, dto, user);
+    const resolved = await this.resolveSaleCreate(this.prisma, dto, user, {
+      requireValidation: await this.requiresManagerValidation(),
+    });
     const created = await this.createWithUniqueCode(resolved.base, (saleCode) =>
       this.prisma.sale.create({ data: resolved.data(saleCode), include: SALE_INCLUDE }),
     );
@@ -346,7 +349,7 @@ export class SalesService {
         sale_code: created.sale_code,
         rep_id: resolved.repId,
         client_id: resolved.clientId,
-        status: resolved.duplicateOf ? 'entered' : 'validated',
+        status: resolved.awaiting ? 'entered' : 'validated',
         item_count: dto.items.length,
         is_greenfield: resolved.isGreenfield,
         sale_type: resolved.saleType,
@@ -356,8 +359,41 @@ export class SalesService {
     });
     if (resolved.duplicateOf) {
       await this.notifyDuplicateFlagged([created.id]);
+    } else if (resolved.awaiting) {
+      await this.notifyAwaitingValidation(created.id, user);
     }
     return (await this.decorate([created]))[0];
+  }
+
+  /** The Super Admin's switch: does a sale entered by hand wait for validation? No row reads as ON. */
+  private async requiresManagerValidation(): Promise<boolean> {
+    const row = await this.prisma.salesSetting?.findFirst();
+    return row?.require_manager_validation ?? true;
+  }
+
+  /**
+   * Best-effort, post-commit: tell the rep's field manager a new sale is waiting for them to validate
+   * (2026-12-25). Not sent when the manager entered it themselves. Never throws. — sale_awaiting_validation
+   */
+  private async notifyAwaitingValidation(saleId: string, user: AuthUser): Promise<void> {
+    try {
+      const sale = await this.prisma.sale.findUnique({
+        where: { id: saleId },
+        select: { sale_code: true, customer_name: true, rep: { select: { full_name: true, field_manager_id: true } } },
+      });
+      const managerId = sale?.rep?.field_manager_id;
+      if (!sale || !managerId || managerId === user.id) return;
+      await this.emitter.emitMany([managerId], {
+        eventType: 'sale_awaiting_validation',
+        title: `New sale to validate: ${sale.sale_code}`,
+        body: `${sale.rep?.full_name ?? 'A rep'} entered a sale for ${sale.customer_name}. Check it and validate it so it can be paid.`,
+        relatedEntityType: 'sales',
+        relatedEntityId: saleId,
+        variables: { sale_code: sale.sale_code, customer_name: sale.customer_name, rep_name: sale.rep?.full_name ?? '' },
+      });
+    } catch {
+      // best-effort: a notification failure never breaks the action that triggered it
+    }
   }
 
   /**

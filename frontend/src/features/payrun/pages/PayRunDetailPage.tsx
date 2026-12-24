@@ -224,6 +224,22 @@ export default function PayRunDetailPage() {
         </Banner>
       )}
 
+      {/* Sales still waiting for validation (2026-12-25) are not in this report: it pays validated sales only.
+          The count is the server's, in this report's window and scope. */}
+      {isDraft && (run.sales_awaiting_validation ?? 0) > 0 && (
+        <Banner
+          tone="warning"
+          title={`${run.sales_awaiting_validation} sale${run.sales_awaiting_validation === 1 ? ' is' : 's are'} still waiting for validation`}
+        >
+          {run.sales_awaiting_validation === 1 ? 'It is' : 'They are'} not in this report, so the rep would not be paid for{' '}
+          {run.sales_awaiting_validation === 1 ? 'it' : 'them'}. Validate {run.sales_awaiting_validation === 1 ? 'it' : 'them'} in Needs
+          review, then refresh this report.{' '}
+          <Button variant="tertiary" size="sm" onClick={() => navigate('/sales?status=entered')}>
+            Open Needs review
+          </Button>
+        </Banner>
+      )}
+
       <div className={styles.summary}>
         <StatCard label="Reps" value={String(lines.length)} />
         <StatCard label="Total commission" value={money(sumMoney(lines.map((l) => l.commission)))} />

@@ -893,7 +893,28 @@ export class PayRunService {
       lines: await this.getLines(runId, user),
       sales_with_import_warnings: run.status === 'draft' ? await this.salesWithImportWarnings(windowOfRun(run), user) : 0,
       sales_without_rep: run.status === 'draft' ? await this.salesWithoutRep(windowOfRun(run), user) : 0,
+      sales_awaiting_validation: run.status === 'draft' ? await this.salesAwaitingValidation(windowOfRun(run), user) : 0,
     };
+  }
+
+  /**
+   * How many sales in a DRAFT report's window are still waiting for validation (2026-12-25: every sale goes
+   * to the manager). The report pays only validated sales, so these would be left out and the rep paid
+   * short (CLAUDE §1); the report says so before Mark as paid. Same window and scope as the report.
+   */
+  private async salesAwaitingValidation(window: RunWindow, user: AuthUser): Promise<number> {
+    const repIds = await this.scopeRepIds(user);
+    if (window.repId && repIds && !repIds.includes(window.repId)) return 0;
+    const repWhere = window.repId ? { rep_id: window.repId } : repIds ? { rep_id: { in: repIds } } : {};
+    return this.prisma.sale.count({
+      where: {
+        status: 'entered',
+        sale_date: { gte: window.from, lte: window.to },
+        ...(window.clientId ? { client_id: window.clientId } : {}),
+        ...repWhere,
+        rep: NOT_UNASSIGNED_REP,
+      },
+    });
   }
 
   /**

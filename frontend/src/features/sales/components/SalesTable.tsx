@@ -18,6 +18,7 @@ import { useSalesList, type SortKey } from '../api/useSalesList';
 import type { BulkValidateResult, Sale, SalesFilters } from '../sales.types';
 import { ProductSummary } from './ProductSummary';
 import { SaleTypeBadge } from './GreenfieldBadge';
+import { SaleTypeControl } from './SaleTypeControl';
 import { DuplicateBadge } from './DuplicateBadge';
 import { SaleRowActions } from './SaleRowActions';
 import { BulkValidateSummary } from './BulkValidateSummary';
@@ -118,7 +119,12 @@ export function SalesTable({ filters }: { filters: SalesFilters }) {
     ...(canViewClients ? [{ id: 'client', header: 'Client', render: (s: Sale) => clientName(s.client_id) }] : []),
     { id: 'products', header: 'Products', render: (s) => <ProductSummary items={s.sale_items} /> },
     { id: 'sale_date', header: 'Sale date', numeric: true, sortKey: 'sale_date', render: (s) => displayDate(s.sale_date) },
-    { id: 'greenfield', header: 'Sale type', render: (s) => <SaleTypeBadge type={s.sale_type} /> },
+    // A sale waiting for validation gets the dropdown, so the manager sets FTTN, MDU... as they review it.
+    {
+      id: 'greenfield',
+      header: 'Sale type',
+      render: (s) => (s.status === 'entered' ? <SaleTypeControl sale={s} /> : <SaleTypeBadge type={s.sale_type} />),
+    },
     { id: 'status', header: 'Status', sortKey: 'status', render: (s) => <StatusPill status={s.status} /> },
   ];
 
