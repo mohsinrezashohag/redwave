@@ -20,7 +20,8 @@ import { displayDate } from '../../../lib/format/date';
 import { money } from '../../../lib/format/money';
 import { AccessDenied } from '../../dashboards/components/AccessDenied';
 import { useExpenseItem, useFieldConfigs } from '../api/useExpenseItems';
-import { useClients, useReps } from '../api/useLookups';
+import { useClients } from '../api/useLookups';
+import { expenseOwnerName } from '../expenseOwner';
 import { categoryLabel, descriptionLabel } from '../format';
 import { ExpenseStatusBadge } from '../components/ExpenseStatusBadge';
 import { ExpenseValidationBadge } from '../components/ExpenseValidationBadge';
@@ -45,7 +46,6 @@ export default function ExpenseDetailPage() {
 
   const q = useExpenseItem(id);
   const configs = useFieldConfigs();
-  const reps = useReps(canViewReps);
   const clients = useClients(canViewClients);
   const [viewingReceipt, setViewingReceipt] = useState(false);
 
@@ -57,7 +57,6 @@ export default function ExpenseDetailPage() {
   if (isForbidden(q.error)) return <AccessDenied message="You don’t have access to this expense item." />;
 
   const item = q.data;
-  const repName = (rid: string | null) => (rid ? reps.data?.find((r) => r.id === rid)?.full_name ?? 'Unknown rep' : '—');
   const clientName = (cid: string | null) => (cid ? clients.data?.find((c) => c.id === cid)?.name ?? '—' : '—');
 
   const editable = item ? (item.status === 'approved' ? isSuperAdmin || roles.includes('Admin') : canEdit) : false;
@@ -126,7 +125,7 @@ export default function ExpenseDetailPage() {
                   {canViewReps && (
                     <>
                       <dt>Rep</dt>
-                      <dd>{repName(item.rep_id)}</dd>
+                      <dd>{expenseOwnerName(item)}</dd>
                     </>
                   )}
                   {canViewClients && (

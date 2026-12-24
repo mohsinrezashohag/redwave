@@ -22,6 +22,8 @@ const dateOnly = (value: string): Date => new Date(`${value}T00:00:00.000Z`);
 /** The full item shape used for a folder-detail response (with km log + stops) + validation inputs. */
 const ITEM_INCLUDE = {
   km_log: { include: { stops: { orderBy: { stop_order: 'asc' as const } } } },
+  rep: { select: { full_name: true, rep_code: true } },
+  submitter: { select: { full_name: true } },
 } as const;
 
 /** Lean item projection for the folder-LIST aggregate (status/total/validation only). */

@@ -13464,6 +13464,23 @@ components:
       required:
         - expense_report_id
         - items
+    ExpenseItemRepResponse:
+      type: object
+      properties:
+        full_name:
+          type: string
+        rep_code:
+          type: string
+      required:
+        - full_name
+        - rep_code
+    ExpenseItemSubmitterResponse:
+      type: object
+      properties:
+        full_name:
+          type: string
+      required:
+        - full_name
     KmStopResponse:
       type: object
       properties:
@@ -13595,9 +13612,19 @@ components:
         rep_id:
           type: string
           nullable: true
+        rep:
+          nullable: true
+          description: The rep this item is for.
+          type: object
+          allOf:
+            - $ref: "#/components/schemas/ExpenseItemRepResponse"
         submitted_by:
           type: string
           description: The user who submitted this item.
+        submitter:
+          description: Who submitted this item.
+          allOf:
+            - $ref: "#/components/schemas/ExpenseItemSubmitterResponse"
         category:
           type: string
           example: meals
@@ -13694,7 +13721,9 @@ components:
         - id
         - expense_report_id
         - rep_id
+        - rep
         - submitted_by
+        - submitter
         - category
         - client_id
         - expense_date

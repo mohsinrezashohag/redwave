@@ -3151,3 +3151,16 @@ Sixteen requests plus handwritten notes from the 2026-11-16 meeting, built by si
 
 **Manager validation switch (2026-12-25).** The team asked that every sale go to the manager for validation, with the manager able to set the sale type (FTTN, MDU...) while validating. Since 2026-11-28 a clean sale was validated on entry, and Naimur had gone both ways, so this is a Super Admin switch, not a code rule: new singleton `sales_settings.require_manager_validation` (migration `20261225000000`, lazily created, no row = ON), `GET/PATCH /v1/sales-settings` (`settings:edit` to write), and a "Sales validation" card on Administration. `SalesService.create` reads it (`requiresManagerValidation`) and, when on, creates the sale `entered` and notifies the rep's field manager (`sale_awaiting_validation`, seeded; skipped when the manager entered it). Imports are excluded by decision: `createWithinTx` never asks. Managers could only VIEW sales, so the built-in Manager role gained `sales:approve` (validate, bulk-validate and set the sale type are all roster-scoped by `loadScoped`). `SaleTypeControl` replaces the "Mark greenfield" button on the sale page and is the Sale type cell for entered sales in Needs review. Pay safety: a draft commission report now returns `sales_awaiting_validation` and shows a warning with a link to Needs review, since unvalidated sales are left out of pay. Also removed a `clients:view` permission key from the sale form copy. Verified LOCAL: backend 1461 tests, typecheck, lint, build; frontend build, lint, stylelint, 229 tests. Operator: `prisma:deploy` (table) then `prisma:seed` (Manager permission + notification event).
 
+
+## Expense rep names + TRUE/FALSE sales export (2026-12-25)
+
+**Bug:** the expense list, detail page and export showed "Unknown rep" for most items. The names came from
+the `/v1/reps` lookup called with no `limit`, so only the first 20 reps (the list default) were loaded; with
+60+ reps the rest never resolved. **Fix:** every expense item response now carries `rep { full_name, rep_code }`
+and `submitter { full_name }` (Prisma include in `expenses.service` + `expense-report.service`), and the FE
+reads them through `features/expenses/expenseOwner.ts` (an item with no rep shows its submitter, the person
+the expense belongs to). The expense reps lookup still feeds the pickers and folder list, now with
+`limit: 100`. No migration. **Sales export:** the Internet / TV / Home Phone / Greenfield flags are written
+as TRUE/FALSE (team request); Excel gets real boolean cells via the new `ExportColumn.boolean`.
+Verified LOCAL: backend 1461 tests + typecheck + lint + build; contract export + gen:api; FE build, lint,
+stylelint, 229 tests. Not seen in a browser.

@@ -53,14 +53,14 @@ beforeEach(() => {
 describe('ExpensesListPage — renders against the { data, meta } envelope (no .map crash)', () => {
   it('renders when /v1/reps returns a POPULATED { data, meta } envelope', async () => {
     const { client } = renderWithProviders(<ExpensesListPage />, { route: '/expenses' });
-    await waitFor(() => expect(client.getQueryData(['reps', 'list'])).toBeDefined());
+    await waitFor(() => expect(client.getQueryData(['reps', 'list', 'all-100'])).toBeDefined());
     expect(await screen.findByText('Expenses')).toBeTruthy();
   });
 
   it('renders when /v1/reps returns an EMPTY { data: [], meta } envelope', async () => {
     h.state.reps = h.env([]);
     const { client } = renderWithProviders(<ExpensesListPage />, { route: '/expenses' });
-    await waitFor(() => expect(client.getQueryData(['reps', 'list'])).toBeDefined());
+    await waitFor(() => expect(client.getQueryData(['reps', 'list', 'all-100'])).toBeDefined());
     expect(await screen.findByText('Expenses')).toBeTruthy();
   });
 });

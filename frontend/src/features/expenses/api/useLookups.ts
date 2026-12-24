@@ -36,9 +36,10 @@ export function useClients(enabled = true) {
 
 export function useReps(enabled = true) {
   return useQuery({
-    queryKey: ['reps', 'list'],
-    // /v1/reps is the paginated {data,meta} envelope — unwrapList returns the rep array (was a crash site).
-    queryFn: () => unwrapList<RepLite>(api.GET('/v1/reps')),
+    queryKey: ['reps', 'list', 'all-100'],
+    // /v1/reps is paginated and defaults to 20 rows, which left most reps out of the pickers. Ask for the
+    // 100-row maximum (§13.4). Item names no longer depend on this: the server sends them with each item.
+    queryFn: () => unwrapList<RepLite>(api.GET('/v1/reps', { params: { query: { limit: 100 } } })),
     enabled,
     staleTime: 5 * 60_000,
   });

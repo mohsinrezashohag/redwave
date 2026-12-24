@@ -13,7 +13,8 @@ import { money } from '../../../lib/format/money';
 import type { ExportColumn } from '../../../lib/export/exportRows';
 import { exportFilename } from '../../../lib/export/exportFilename';
 import { fetchAllExpenseItems } from '../api/useExpenseItems';
-import { useClients, useReps } from '../api/useLookups';
+import { useClients } from '../api/useLookups';
+import { expenseOwnerName } from '../expenseOwner';
 import { categoryLabel, groupItems, type ExpenseGroup, type GroupMode } from '../format';
 import type { ExpenseFilters, ExpenseItem, FieldConfig } from '../expenses.types';
 import styles from './expenses.module.css';
@@ -36,16 +37,14 @@ export interface ExpenseExportControlsProps {
 export function ExpenseExportControls({ filters, groupMode, onGroupChange, configs }: ExpenseExportControlsProps) {
   const canViewReps = useCan('hrm:view');
   const canViewClients = useCan('clients:view');
-  const reps = useReps(canViewReps);
   const clients = useClients(canViewClients);
 
-  const repName = (id: string | null) => (id ? reps.data?.find((r) => r.id === id)?.full_name ?? 'Unknown rep' : '');
   const clientName = (id: string | null) => (id ? clients.data?.find((c) => c.id === id)?.name ?? '' : '');
 
   const itemColumns: ExportColumn<ExpenseItem>[] = [
     { header: 'Date', value: (it) => displayDate(it.expense_date) },
     { header: 'Category', value: (it) => categoryLabel(it.category, configs) },
-    ...(canViewReps ? [{ header: 'Rep', value: (it: ExpenseItem) => repName(it.rep_id) }] : []),
+    ...(canViewReps ? [{ header: 'Rep', value: (it: ExpenseItem) => expenseOwnerName(it, '') }] : []),
     ...(canViewClients ? [{ header: 'Client', value: (it: ExpenseItem) => clientName(it.client_id) }] : []),
     { header: 'Description', value: (it) => it.description },
     { header: 'Tags', value: (it) => (it.tags ?? []).join('; ') },
