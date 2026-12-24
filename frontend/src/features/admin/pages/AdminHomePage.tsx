@@ -25,6 +25,7 @@ import type { ReactNode } from 'react';
 import { PageHeader } from '../../../components/ui';
 import { BirthdaysCard } from '../../reps/components/BirthdaysCard';
 import { ChatbotSettingsCard } from '../../chatbot/components/ChatbotSettingsCard';
+import { SalesSettingsCard } from '../../sales/components/SalesSettingsCard';
 import { useAuth } from '../../../auth/useAuth';
 import { AccessDenied } from '../../dashboards/components/AccessDenied';
 import { AdminHubCard } from '../components/AdminHubCard';
@@ -85,6 +86,8 @@ export default function AdminHomePage() {
           <AdminHubCard key={c.title} title={c.title} description={c.description} icon={c.icon} to={c.to} />
         ))}
       </div>
+      {/* Sales need manager validation (Super Admin; hides itself without settings:edit). 2026-12-25 */}
+      <SalesSettingsCard />
       {/* AI assistant on/off + model (Super Admin; hides itself without settings:view). 2026-11-16 */}
       <ChatbotSettingsCard />
     </div>

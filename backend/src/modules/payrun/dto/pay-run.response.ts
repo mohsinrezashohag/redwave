@@ -182,6 +182,12 @@ export class PayRunResponse extends PayRunSummaryResponse {
       'Draft only: validated sales in this window on the system Unassigned rep (an import found no rep). They are not paid until a rep is assigned. 0 once paid, and 0 for a one-rep or roster-scoped report.',
   })
   sales_without_rep!: number;
+
+  @ApiProperty({
+    description:
+      'Draft only: sales in this window still waiting for validation (entered). The report pays only validated sales, so these are left out until validated. 0 once paid.',
+  })
+  sales_awaiting_validation!: number;
 }
 
 /** The paginated commission-report history. */

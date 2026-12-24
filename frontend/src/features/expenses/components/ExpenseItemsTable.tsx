@@ -18,7 +18,8 @@ import { displayDate } from '../../../lib/format/date';
 import { money } from '../../../lib/format/money';
 import { useExpenseItemsTable, useFieldConfigs } from '../api/useExpenseItems';
 import { useDeleteItem } from '../api/useExpenseMutations';
-import { useClients, useReps } from '../api/useLookups';
+import { useClients } from '../api/useLookups';
+import { expenseOwnerName } from '../expenseOwner';
 import { categoryLabel, descriptionLabel } from '../format';
 import { ExpenseStatusBadge } from './ExpenseStatusBadge';
 import { ExpenseValidationBadge } from './ExpenseValidationBadge';
@@ -40,14 +41,12 @@ export function ExpenseItemsTable({ filters, canReview }: { filters: ExpenseFilt
 
   const list = useExpenseItemsTable(filters);
   const configs = useFieldConfigs();
-  const reps = useReps(canViewReps);
   const clients = useClients(canViewClients);
   const del = useDeleteItem();
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [toDelete, setToDelete] = useState<ExpenseItem | null>(null);
 
-  const repName = (id: string | null) => (id ? reps.data?.find((r) => r.id === id)?.full_name ?? 'Unknown rep' : '—');
   const clientName = (id: string | null) => (id ? clients.data?.find((c) => c.id === id)?.name ?? '—' : '—');
 
   const isItemEditable = (it: ExpenseItem) => (it.status === 'approved' ? isSuperAdmin || roles.includes('Admin') : canEdit);
@@ -80,7 +79,7 @@ export function ExpenseItemsTable({ filters, canReview }: { filters: ExpenseFilt
         ),
       },
     ];
-    if (canViewReps) cols.push({ id: 'rep', header: 'Rep', render: (it) => repName(it.rep_id) });
+    if (canViewReps) cols.push({ id: 'rep', header: 'Rep', render: (it) => expenseOwnerName(it) });
     if (canViewClients) cols.push({ id: 'client', header: 'Client', render: (it) => clientName(it.client_id) });
     cols.push(
       { id: 'description', header: 'Description', render: (it) => descriptionLabel(it, configs.data) },
@@ -90,7 +89,7 @@ export function ExpenseItemsTable({ filters, canReview }: { filters: ExpenseFilt
     );
     return cols;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [configs.data, reps.data, clients.data, canViewReps, canViewClients]);
+  }, [configs.data, clients.data, canViewReps, canViewClients]);
 
   const toggle = (id: string, next: boolean) =>
     setSelected((prev) => {

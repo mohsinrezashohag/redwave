@@ -17,6 +17,11 @@ export interface ExportColumn<Row> {
    * money ('$145.00'). The UI never computes with it: it is only the OUTPUT format of a server amount (#1).
    */
   money?: boolean;
+  /**
+   * A yes/no column whose `value` is 'TRUE' or 'FALSE'. Excel gets a real true/false cell (filterable, and
+   * the import reads it back); CSV and PDF show the word.
+   */
+  boolean?: boolean;
   /** false = left out of the PDF only (a wide detail column a printed page has no room for). */
   pdf?: boolean;
 }
@@ -54,6 +59,7 @@ export async function exportRows<Row>({ format, filename, columns, rows, title }
   const headers = columns.map((c) => c.header);
   const matrix = rows.map((row) => columns.map((c) => c.value(row)));
   const isMoney = columns.map((c) => c.money === true);
+  const isBool = columns.map((c) => c.boolean === true);
 
   if (format === 'csv') {
     const lines = [headers, ...matrix].map((line) => line.map(csvCell).join(','));
@@ -79,7 +85,9 @@ export async function exportRows<Row>({ format, filename, columns, rows, title }
       line.map((cell, i) =>
         isMoney[i] && cell !== ''
           ? ({ value: Number(cell), type: Number, format: '#,##0.00' } as unknown as XlsxCell)
-          : { value: cell, type: String },
+          : isBool[i] && (cell === 'TRUE' || cell === 'FALSE')
+            ? ({ value: cell === 'TRUE', type: Boolean } as unknown as XlsxCell)
+            : { value: cell, type: String },
       ),
     );
     await writeXlsxFile([headerRow, ...dataRows]).toFile(`${filename}.xlsx`);

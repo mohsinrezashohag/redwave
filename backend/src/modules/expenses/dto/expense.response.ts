@@ -90,6 +90,21 @@ export class ItemValidationResponse {
   warnings!: ValidationRuleResponse[];
 }
 
+/** The rep an item is for (name + code), so lists and exports need no reps lookup. */
+export class ExpenseItemRepResponse {
+  @ApiProperty()
+  full_name!: string;
+
+  @ApiProperty()
+  rep_code!: string;
+}
+
+/** The person who submitted an item. */
+export class ExpenseItemSubmitterResponse {
+  @ApiProperty()
+  full_name!: string;
+}
+
 export class ExpenseItemResponse {
   @ApiProperty()
   id!: string;
@@ -100,8 +115,14 @@ export class ExpenseItemResponse {
   @ApiProperty({ type: String, nullable: true })
   rep_id!: string | null;
 
+  @ApiProperty({ type: () => ExpenseItemRepResponse, nullable: true, description: 'The rep this item is for.' })
+  rep!: ExpenseItemRepResponse | null;
+
   @ApiProperty({ description: 'The user who submitted this item.' })
   submitted_by!: string;
+
+  @ApiProperty({ type: () => ExpenseItemSubmitterResponse, description: 'Who submitted this item.' })
+  submitter!: ExpenseItemSubmitterResponse;
 
   @ApiProperty({ type: String, example: 'meals', description: 'Expense category key (catalogue-driven, not an enum).' })
   category!: string;

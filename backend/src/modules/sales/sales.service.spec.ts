@@ -49,6 +49,7 @@ function make(scope: Scope) {
       count: jest.fn().mockResolvedValue(0),
       findFirst: saleFindFirst,
       findMany: jest.fn().mockResolvedValue([]),
+      findUnique: jest.fn().mockResolvedValue(null),
       update: jest.fn(),
     },
     saleItem: { updateMany: jest.fn() },
@@ -62,6 +63,9 @@ function make(scope: Scope) {
     },
     user: { findMany: jest.fn().mockResolvedValue([]) },
     payPeriod: { findMany: jest.fn().mockResolvedValue([]) },
+    // The manager-validation switch (2026-12-25). OFF here so the older tests keep the auto-validate path;
+    // the switch's own tests turn it on.
+    salesSetting: { findFirst: jest.fn().mockResolvedValue({ require_manager_validation: false }) },
     $transaction: jest.fn().mockImplementation(async (cb: (t: typeof tx) => unknown) => cb(tx)),
   };
   const audit = { log: jest.fn().mockResolvedValue(undefined) };
@@ -199,6 +203,34 @@ describe('SalesService.create — one live sale per client + MPU (§14 rule 8)',
     expect(emitter.emitMany).toHaveBeenCalledWith(['mgr-1'], expect.objectContaining({
       variables: expect.objectContaining({ original_sale_code: '2026-07-03-MPU-3291-VF' }),
     }));
+  });
+
+  it('with manager validation ON (2026-12-25) a clean sale waits as entered and its manager is told', async () => {
+    const { service, prisma, emitter } = arrange();
+    prisma.salesSetting.findFirst.mockResolvedValue({ require_manager_validation: true });
+    prisma.sale.findUnique.mockResolvedValue({ sale_code: 'S-1', customer_name: 'Jane', rep: { full_name: 'Ali', field_manager_id: 'mgr-1' } });
+    await service.create({ ...createDto, mpu_id: '3291' }, authUser('rep-self'));
+    const data = (prisma.sale.create.mock.calls[0][0] as { data: Record<string, unknown> }).data;
+    expect(data.status).toBe('entered');
+    expect(data).not.toHaveProperty('validated_by');
+    expect(emitter.emitMany).toHaveBeenCalledWith(['mgr-1'], expect.objectContaining({ eventType: 'sale_awaiting_validation' }));
+    expect(emitter.emitRole).not.toHaveBeenCalled(); // only the manager, not every admin
+  });
+
+  it('no row yet reads as ON', async () => {
+    const { service, prisma } = arrange();
+    prisma.salesSetting.findFirst.mockResolvedValue(null);
+    await service.create({ ...createDto, mpu_id: '3291' }, authUser('rep-self'));
+    const data = (prisma.sale.create.mock.calls[0][0] as { data: Record<string, unknown> }).data;
+    expect(data.status).toBe('entered');
+  });
+
+  it('the manager is not told about a sale they entered themselves', async () => {
+    const { service, prisma, emitter } = arrange();
+    prisma.salesSetting.findFirst.mockResolvedValue({ require_manager_validation: true });
+    prisma.sale.findUnique.mockResolvedValue({ sale_code: 'S-1', customer_name: 'Jane', rep: { full_name: 'Ali', field_manager_id: 'user-1' } });
+    await service.create({ ...createDto, mpu_id: '3291' }, authUser('rep-self'));
+    expect(emitter.emitMany).not.toHaveBeenCalled();
   });
 
   it('creates the sale unflagged when no live sale has that MPU', async () => {

@@ -85,7 +85,8 @@ export default function SalesListPage() {
   // detail columns are left off the PDF, which has no room for them.
   const behaviourByType = new Map((productTypes.data ?? []).map((t) => [t.key, t.behaviour]));
   const row = saleExportRowAccessor(behaviourByType); // projects each sale once, not once per column
-  const yesNo = (on: boolean) => (on ? 'Yes' : 'No');
+  // TRUE/FALSE, not Yes/No (team request 2026-12-25): Excel filters it as a real true/false cell.
+  const yesNo = (on: boolean) => (on ? 'TRUE' : 'FALSE');
   const exportColumns: ExportColumn<Sale>[] = [
     { header: 'Sale ID', value: (s) => s.sale_code },
     { header: 'Sale date', value: (s) => displayDate(s.sale_date) },
@@ -99,9 +100,9 @@ export default function SalesListPage() {
     { header: 'Client', value: (s) => clientCode(s.client_id) },
     { header: 'Client name', value: (s) => clientName(s.client_id), pdf: false },
     { header: 'Product', value: (s) => row(s).product_name },
-    { header: 'Internet', value: (s) => yesNo(row(s).has_internet) },
-    { header: 'TV', value: (s) => yesNo(row(s).has_tv) },
-    { header: 'Home Phone', value: (s) => yesNo(row(s).has_home_phone) },
+    { header: 'Internet', value: (s) => yesNo(row(s).has_internet), boolean: true },
+    { header: 'TV', value: (s) => yesNo(row(s).has_tv), boolean: true },
+    { header: 'Home Phone', value: (s) => yesNo(row(s).has_home_phone), boolean: true },
     { header: 'Internet rate', value: (s) => row(s).internet_rate, money: true },
     { header: 'TV rate', value: (s) => row(s).tv_rate, money: true },
     { header: 'HP rate', value: (s) => row(s).hp_rate, money: true },
@@ -110,7 +111,7 @@ export default function SalesListPage() {
     { header: 'Incentive', value: (s) => row(s).incentive, money: true, pdf: false },
     { header: 'Rate basis', value: (s) => row(s).rate_basis },
     { header: 'Sale type', value: (s) => saleTypeLabel(s.sale_type) },
-    { header: 'Greenfield', value: (s) => yesNo(s.is_greenfield) },
+    { header: 'Greenfield', value: (s) => yesNo(s.is_greenfield), boolean: true },
     { header: 'Status', value: (s) => saleStatusLabel(s.status) },
     {
       header: 'Pay period',

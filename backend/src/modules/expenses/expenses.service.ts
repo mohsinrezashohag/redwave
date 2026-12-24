@@ -51,6 +51,9 @@ const isLegacyReceiptRef = (value: string): boolean =>
 
 const ITEM_INCLUDE = {
   km_log: { include: { stops: { orderBy: { stop_order: 'asc' } } } },
+  // Names ride with the item so a list or export never depends on a capped reps lookup.
+  rep: { select: { full_name: true, rep_code: true } },
+  submitter: { select: { full_name: true } },
 } as const satisfies Prisma.ExpenseItemInclude;
 
 /** Sortable columns for the item list (the orderBy-injection allowlist). */
