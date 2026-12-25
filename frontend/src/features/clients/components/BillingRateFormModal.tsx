@@ -10,8 +10,7 @@ import { useEffect } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
-import { Badge, Banner, Button, FormField, Modal, MoneyInput, MultiSelect, Select, useToast, ModalClose } from '../../../components/ui';
-import { PayPeriodSelect } from '../../../components/data/PayPeriodSelect';
+import { Badge, Banner, Button, DatePicker, FormField, Modal, MoneyInput, MultiSelect, Select, useToast, ModalClose } from '../../../components/ui';
 import { useApiErrorToast } from '../../../lib/api/apiError';
 import { todayIso } from '../../../lib/format/date';
 import { productTypeLabel } from '../../../lib/format/productType';
@@ -217,8 +216,8 @@ export function BillingRateFormModal({
           control={control}
           name="effective_from"
           render={({ field }) => (
-            <FormField label="Effective from" required error={errors.effective_from?.message} help="Takes effect at the start of the chosen pay period (the server rejects back-dating).">
-              <PayPeriodSelect value={field.value} onChange={field.onChange} aria-label="Effective from period" />
+            <FormField label="Effective from" required error={errors.effective_from?.message} help="The rate applies to sales dated on or after this day.">
+              <DatePicker value={field.value ?? ''} onChange={field.onChange} min={todayIso()} clearable={false} aria-label="Effective from" />
             </FormField>
           )}
         />
@@ -226,8 +225,8 @@ export function BillingRateFormModal({
           control={control}
           name="effective_to"
           render={({ field }) => (
-            <FormField label="Effective to" error={errors.effective_to?.message} help="Ends after the chosen period, or leave open-ended.">
-              <PayPeriodSelect value={field.value} onChange={field.onChange} boundary="end" allowOpenEnded aria-label="Effective to period" />
+            <FormField label="Effective to" error={errors.effective_to?.message} help="The last day the rate applies. Leave blank to keep it open-ended.">
+              <DatePicker value={field.value ?? ''} onChange={field.onChange} min={todayIso()} placeholder="Open-ended" aria-label="Effective to" />
             </FormField>
           )}
         />

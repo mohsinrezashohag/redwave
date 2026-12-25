@@ -498,7 +498,7 @@ pattern.
 `DataTable` (columns, server sort + pager, controlled selection, row/bulk actions, and a dedicated
 **forbidden** state) · `RowActions` (inline buttons or kebab — see below) · `ConfirmDialog` (with **`requireTyped`** for irreversible/financial actions)
 · `ExportMenu` + `exportRows` · `DatePicker` (value is always `'YYYY-MM-DD'`; **never** a native
-`<input type=date>` — OS-locale bug) · `PayPeriodSelect` · `SelectWithOther` · `EffectiveDatedTable`
+`<input type=date>` — OS-locale bug) · `SelectWithOther` · `EffectiveDatedTable`
 + `RateStatusBadge` · `StatCard` (the KPI tile) · `Avatar` · `FileUpload` · `HistoryTab` (per-record
 audit trail) · `SegmentedControl` · `MultiSelect` · `MoneyInput` · `SignaturePad` · `PrivateInput` · `PersonName` (photo + name for a person in any list) · `FilePreviewDialog` (a stored PDF/image in a large in-app window, Modal `size="xl"`; the caller passes `fetchUrl` and it mints a fresh signed URL per view and for "Open in new tab". **Any new place that opens a stored file uses it, never a bare `window.open`**; the pdf.js viewer lives in `components/pdf/`) · `EditableAvatar` + `PhotoEditorDialog` (photo: pen on hover → crop / zoom / rotate → a 512px JPEG; the caller decides whether to upload now or on Save).
 
@@ -654,7 +654,7 @@ forbids.
   ships with both relaxed. **Absent config means REQUIRED**, so a new category never silently stops
   asking, and relaxing either one never relaxes the **money**: a missing amount is still a blocking
   Alert and the soft cap still warns. A blank description displays as the category label.
-- **Effective-dated config is APPEND-A-NEW-FUTURE-ROW** (#10). The UI shows a read-only
+- **Effective-dated config is APPEND-A-NEW-FUTURE-ROW** (#10). **Rates start on ANY date (2026-12-25)**: every rate form (billing, rep, product, product type, km) takes a plain `DatePicker` (today or later), not a pay period, because a commission report prices each sale by the rate in force on its own sale date. The UI shows a read-only
   current/pending/past table plus an "add rate" form; a future row supersedes the scope's pending
   row and bounds the current one **server-side**. Only **pending** rows may be edited or deleted.
   **The `status` comes from the server** — no client-side date math beyond a `todayIso()` default
@@ -811,3 +811,5 @@ surrounding code.
 16. **Incentives are HIDDEN and pay nothing (App Review Feedback, 2026-11-28).** `CommissionConfigProvider` returns no incentives while `INCENTIVES_ENABLED = false` (commission-config.provider.ts), and the Commission config page no longer shows the section. The rows, the service and the engine's support are kept; re-enable by flipping the flag and restoring `<IncentivesSection />`, as with clawbacks (#6). Hiding the screen alone would have let an incentive nobody can see reach a pay run.
 
 17. **Sale type replaces the greenfield switch (2026-12-23, migration `20261223000000`).** `sales.sale_type` (`SaleType` enum: regular [default, top of the dropdown] / greenfield / mdu / fttn / walleye / drop_permit). `is_greenfield` is DERIVED from it (`sale-type.logic#greenfieldOf`) and written in the same update by `SalesService.applySaleType`, so the pay run still reads only `is_greenfield` (#9) and only Greenfield changes money; the other types are labels (list, detail, export, import `Sale type` column). The legacy `is_greenfield` boolean is still accepted everywhere (`resolveSaleType`: `sale_type` wins; false clears greenfield back to regular but never wipes MDU/FTTN...). Never write `is_greenfield` without `sale_type`.
+
+18. **The period calendars extend themselves (2026-12-25).** `PeriodExtensionService` (daily 02:30 Winnipeg + once after boot) APPENDS pay periods and billing weeks so a year ahead always exists (pure `payrun/period-extension.logic.ts`). It never moves or deletes a period, and if the shape in force no longer lines up with the last stored period it adds nothing and logs why; moving periods stays the guarded Regenerate on Period calendars. Only 2026 was ever seeded, which emptied every period picker on 25 Dec 2026.

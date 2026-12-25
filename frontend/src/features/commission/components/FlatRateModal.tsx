@@ -7,8 +7,7 @@ import { Save } from 'lucide-react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { Badge, Banner, Button, FormField, Modal, MoneyInput, Select, useToast, ModalClose } from '../../../components/ui';
-import { PayPeriodSelect } from '../../../components/data/PayPeriodSelect';
+import { Badge, Banner, Button, DatePicker, FormField, Modal, MoneyInput, Select, useToast, ModalClose } from '../../../components/ui';
 import { useApiErrorToast } from '../../../lib/api/apiError';
 import { todayIso } from '../../../lib/format/date';
 import { productTypeLabel } from '../../../lib/format/productType';
@@ -41,6 +40,9 @@ const schema = z
   .superRefine((v, ctx) => {
     if (v.scope_mode === 'specific' && !v.client_id) {
       ctx.addIssue({ code: 'custom', path: ['client_id'], message: 'Pick a client' });
+    }
+    if (v.effective_to && v.effective_to < v.effective_from) {
+      ctx.addIssue({ code: 'custom', path: ['effective_to'], message: 'Must be on or after the start date' });
     }
   });
 type FormValues = z.infer<typeof schema>;
@@ -211,7 +213,7 @@ export function FlatRateModal({
             name="effective_from"
             render={({ field }) => (
               <FormField label="Effective from" required error={errors.effective_from?.message}>
-                <PayPeriodSelect value={field.value} onChange={field.onChange} aria-label="Effective from period" />
+                <DatePicker value={field.value ?? ''} onChange={field.onChange} min={todayIso()} clearable={false} aria-label="Effective from" />
               </FormField>
             )}
           />
@@ -219,8 +221,8 @@ export function FlatRateModal({
             control={control}
             name="effective_to"
             render={({ field }) => (
-              <FormField label="Effective to" help="Ends after the chosen period, or leave open-ended.">
-                <PayPeriodSelect value={field.value} onChange={field.onChange} boundary="end" allowOpenEnded aria-label="Effective to period" />
+              <FormField label="Effective to" error={errors.effective_to?.message} help="The last day the rate applies. Leave blank to keep it open-ended.">
+                <DatePicker value={field.value ?? ''} onChange={field.onChange} min={todayIso()} placeholder="Open-ended" aria-label="Effective to" />
               </FormField>
             )}
           />

@@ -3164,3 +3164,18 @@ the expense belongs to). The expense reps lookup still feeds the pickers and fol
 as TRUE/FALSE (team request); Excel gets real boolean cells via the new `ExportColumn.boolean`.
 Verified LOCAL: backend 1461 tests + typecheck + lint + build; contract export + gen:api; FE build, lint,
 stylelint, 229 tests. Not seen in a browser.
+
+## Rates start on any date + self-extending period calendars (2026-12-25)
+
+**Bug:** no billing rate could be added on 25 Dec 2026. The Effective from field was a pay-period list
+filtered to periods starting today or later, and only 2026 had ever been seeded (period 26 started 20 Dec),
+so the list was empty. The same applied to rep, product and product-type rate forms.
+**Decision (owner):** rates start on any date. The pay-period rule dated from fixed pay runs, where one run
+priced a whole period; since commission reports (2026-11-16) each sale is priced by the rate in force on its
+own sale date, so a mid-period start is correct. The four forms now use `DatePicker` (min today; the server
+still rejects back-dating), matching km rates; `PayPeriodSelect` was removed. The rep-rate form gained the
+end-on-or-after-start check the billing form already had.
+**Calendars:** `PeriodExtensionService` appends future pay periods and billing weeks daily (and once after
+boot) up to a year ahead. Append-only with `skipDuplicates`; refuses (logs) when the shape in force would
+not start the day after the last stored period, so it never creates a gap or overlap. Moving periods stays
+the guarded Regenerate. No migration. Verified LOCAL (see the gate run in the commit).

@@ -9,8 +9,7 @@ import { Plus, Save } from 'lucide-react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { Badge, Banner, Button, FormField, Input, Modal, MoneyInput, Switch, useToast, ModalClose, useModalDirty } from '../../../components/ui';
-import { PayPeriodSelect } from '../../../components/data/PayPeriodSelect';
+import { Badge, Banner, Button, DatePicker, FormField, Input, Modal, MoneyInput, Switch, useToast, ModalClose, useModalDirty } from '../../../components/ui';
 import { useApiErrorToast } from '../../../lib/api/apiError';
 import { todayIso } from '../../../lib/format/date';
 import { useCreateProductType, useUpdateProductType } from '../api/useProductTypes';
@@ -115,7 +114,7 @@ function CreateForm({ onClose }: { onClose: () => void }) {
             name="effective_from"
             render={({ field }) => (
               <FormField label="Effective from" required error={errors.effective_from?.message}>
-                <PayPeriodSelect value={field.value ?? ''} onChange={field.onChange} aria-label="Effective from period" />
+                <DatePicker value={field.value ?? ''} onChange={field.onChange} min={todayIso()} clearable={false} aria-label="Effective from" />
               </FormField>
             )}
           />
