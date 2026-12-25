@@ -11,6 +11,7 @@ import {
 import { PayPeriodService } from './pay-period.service';
 import { PayRunService } from './pay-run.service';
 import { PeriodConfigService } from './period-config.service';
+import { PeriodExtensionService } from './period-extension.service';
 import { PeriodConfigController } from './period-config.controller';
 import { PayrollExcelRenderer } from './renderers/payroll-excel.renderer';
 import { ExportLayoutService } from '../../common/export/export-layout.service';
@@ -26,7 +27,7 @@ import { ExportLayoutService } from '../../common/export/export-layout.service';
     PayStatementsController,
     PeriodConfigController,
     ],
-  providers: [PayPeriodService, PayRunService, PayrollExcelRenderer, PeriodConfigService, ExportLayoutService],
+  providers: [PayPeriodService, PayRunService, PayrollExcelRenderer, PeriodConfigService, PeriodExtensionService, ExportLayoutService],
   exports: [PayRunService],
 })
 export class PayRunModule {}
