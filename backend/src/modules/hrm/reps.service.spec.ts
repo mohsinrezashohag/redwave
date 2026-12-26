@@ -41,6 +41,8 @@ const newRepDto = {
   full_name: 'Jordan Field',
   field_manager_id: 'mgr-1',
   hire_date: '2026-01-15',
+  phone: '204 555 0142',
+  email: 'jordan@example.com',
 };
 
 describe('repStatusWhere / redactRep / canSeeSensitive (pure)', () => {

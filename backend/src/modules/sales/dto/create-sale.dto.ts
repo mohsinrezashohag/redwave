@@ -119,6 +119,24 @@ export class CreateSaleDto {
   customer_phone?: string;
 
   @ApiPropertyOptional({
+    example: '49.895136, -97.138374',
+    description: "Customer's GPS location, optional. Typed as given (coordinates or a map link), max 200.",
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  gps_location?: string;
+
+  @ApiPropertyOptional({
+    example: 'ORD-55821',
+    description: 'PC ID / order number. REQUIRED when a sale is entered by hand (422 without it); max 60.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  pc_id?: string;
+
+  @ApiPropertyOptional({
     description: 'Client house ID, where supplied (some clients do not provide one).',
   })
   @IsOptional()

@@ -8,6 +8,8 @@ const base = (over: Partial<RepFormValues> = {}): RepFormValues => ({
   full_name: 'Jordan Field',
   field_manager_id: 'mgr-1',
   hire_date: '2026-01-15',
+  phone: '204 555 0142',
+  email: 'jordan@example.com',
   ...over,
 });
 const errorsOf = (mode: 'create' | 'edit', v: RepFormValues) => {
@@ -27,6 +29,11 @@ describe('isValidSin — mirrors the server Luhn check', () => {
 });
 
 describe('repFormSchema', () => {
+  it('phone and email are required (2026-12-27)', () => {
+    const e = errorsOf('edit', base({ phone: ' ', email: '' }));
+    expect(e.phone).toBe('Phone number is required');
+    expect(e.email).toBe('Email address is required');
+  });
   it('a minimal valid rep passes', () => {
     expect(errorsOf('create', base())).toEqual({});
   });

@@ -348,7 +348,7 @@ export class RepsService {
           status: 'active',
           user_id: dto.user_id ?? null,
           payment_details: this.paymentDetailsData(dto, null),
-          ...this.profileData(dto),
+          ...this.requireContact(this.profileData(dto), true),
         },
       });
       await this.audit.log({
@@ -397,7 +397,7 @@ export class RepsService {
     if (dto.user_id !== undefined) data.user_id = dto.user_id ?? null;
     const paymentDetails = this.paymentDetailsData(dto, before.payment_details);
     if (paymentDetails !== undefined) data.payment_details = paymentDetails;
-    Object.assign(data, this.profileData(dto));
+    Object.assign(data, this.requireContact(this.profileData(dto), false));
 
     // Termination / reactivation (HRM-004): never delete — soft status change preserves history.
     let action = 'update';
@@ -433,6 +433,17 @@ export class RepsService {
       after: this.auditView(updated),
     });
     return this.withPhoto(toRepView(updated, canSeeSensitive(user)));
+  }
+
+  /**
+   * A rep's phone number and email are required (team request 2026-12-27). A new rep must have both; an edit
+   * may leave them untouched (older reps may still have none) but never clear them.
+   */
+  private requireContact(data: ProfileColumns, creating: boolean): ProfileColumns {
+    const missing = (v: string | null | undefined) => (creating ? !v : v === null);
+    if (missing(data.phone)) throw new UnprocessableEntityException('A phone number is required for every rep.');
+    if (missing(data.email)) throw new UnprocessableEntityException('An email address is required for every rep.');
+    return data;
   }
 
   /**

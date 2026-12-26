@@ -60,8 +60,10 @@ export class ScopeService {
    * The user ids who REVIEW a profile-change request for `subjectUserId` (for notifying the reviewers):
    * a rep's request → their Field Manager + all active Admins + Super Admins; any other subject → Super
    * Admins only. Mirrors `profileReviewWhere`/`canReviewRequest`. — AUTH-012
+   * `contactChange`: the request changes the rep's phone or email, which only admins may see (2026-12-27),
+   * so the field manager is not told about it.
    */
-  async reviewerUserIds(subjectUserId: string): Promise<string[]> {
+  async reviewerUserIds(subjectUserId: string, opts: { contactChange?: boolean } = {}): Promise<string[]> {
     const rep = await this.prisma.rep.findUnique({
       where: { user_id: subjectUserId },
       select: { field_manager_id: true },
@@ -72,7 +74,7 @@ export class ScopeService {
       select: { id: true },
     });
     const ids = new Set(users.map((u) => u.id));
-    if (rep?.field_manager_id) ids.add(rep.field_manager_id);
+    if (rep?.field_manager_id && !opts.contactChange) ids.add(rep.field_manager_id);
     return [...ids];
   }
 

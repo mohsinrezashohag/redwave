@@ -146,4 +146,19 @@ export class SaleExportResultResponse {
 
   @ApiProperty({ type: () => [SaleResponse] })
   rows!: SaleResponse[];
+
+  @ApiProperty({
+    type: () => [SaleExportColumnResponse],
+    description: 'The columns of the file, in order: the Sales export layout in use, else the default.',
+  })
+  columns!: SaleExportColumnResponse[];
+}
+
+/** One column of the sales export file: a field of the Sales export registry + an optional heading. */
+export class SaleExportColumnResponse {
+  @ApiProperty()
+  field!: string;
+
+  @ApiProperty({ type: String, required: false, nullable: true })
+  header?: string | null;
 }

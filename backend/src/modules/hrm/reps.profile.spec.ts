@@ -26,7 +26,14 @@ const KEY = Buffer.alloc(32, 7).toString('base64');
 const TEST_SIN = '046 454 286'; // the Government of Canada's published test SIN (valid Luhn)
 
 const managerUser = { id: 'mgr-1', status: 'active', user_roles: [{ role: { name: 'Manager' } }] };
-const newRepDto = { rep_code: 'Redwave07', full_name: 'Jordan Field', field_manager_id: 'mgr-1', hire_date: '2026-01-15' };
+const newRepDto = {
+  rep_code: 'Redwave07',
+  full_name: 'Jordan Field',
+  field_manager_id: 'mgr-1',
+  hire_date: '2026-01-15',
+  phone: '204 555 0142',
+  email: 'jordan@example.com',
+};
 
 const row = (over: Record<string, unknown> = {}) =>
   ({
@@ -157,12 +164,25 @@ describe('writing the profile', () => {
   it('update: an empty SIN clears it; null clears a field; undefined leaves it alone', async () => {
     const { service, prisma } = make();
     prisma.rep.findUnique.mockResolvedValue(row());
-    await service.update('r1', { sin: '', phone: null }, EDITOR);
+    await service.update('r1', { sin: '', address_city: null }, EDITOR);
     const data = written(prisma.rep.update);
     expect(data.sin_ciphertext).toBeNull();
     expect(data.sin_last3).toBeNull();
-    expect(data.phone).toBeNull();
+    expect(data.address_city).toBeNull();
     expect(data).not.toHaveProperty('email');
+  });
+
+  it('phone and email are required: a new rep needs both, an edit may not clear either (2026-12-27)', async () => {
+    const { service, prisma } = make();
+    await expect(service.create({ ...newRepDto, phone: undefined }, EDITOR)).rejects.toThrow(/phone number is required/);
+    await expect(service.create({ ...newRepDto, email: '  ' }, EDITOR)).rejects.toThrow(/email address is required/);
+    prisma.rep.findUnique.mockResolvedValue(row());
+    await expect(service.update('r1', { phone: null }, EDITOR)).rejects.toThrow(/phone number is required/);
+    await expect(service.update('r1', { email: '' }, EDITOR)).rejects.toThrow(/email address is required/);
+    expect(prisma.rep.update).not.toHaveBeenCalled();
+    // An older rep with neither can still be edited for something else.
+    await service.update('r1', { jacket_size: 'L' }, EDITOR);
+    expect(prisma.rep.update).toHaveBeenCalled();
   });
 });
 

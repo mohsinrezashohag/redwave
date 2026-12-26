@@ -296,3 +296,65 @@ describe('Super Admin profile (2026-11-12): built-in avatars, no review', () => 
     await expect(service.requestProfileChange(admin, { avatar_url: 'preset:wave' })).rejects.toThrow(/JPG or PNG/);
   });
 });
+
+describe("a rep's phone and email: the rep and HR admins only (2026-12-27)", () => {
+  const manager: AuthUser = {
+    ...self,
+    id: 'mgr-1',
+    roleNames: ['Manager'],
+    permissions: new Set(['hrm:view']),
+    repId: null,
+  };
+  const admin: AuthUser = { ...manager, id: 'adm-1', roleNames: ['Admin'], permissions: new Set(['hrm:view', 'hrm:edit']) };
+  const subject = {
+    id: 'u1',
+    email: 'rep@x.co',
+    full_name: 'Rep One',
+    phone: '204 555 0100',
+    avatar_url: null,
+    rep_login: { email: 'rep.contact@x.co', address_street: null, address_city: null, address_province: null, address_postal: null, jacket_size: 'M', tshirt_size: null },
+  };
+  const queue = [
+    { id: 'r-size', proposed_changes: { jacket_size: 'L' }, created_at: new Date(), requested_by: 'u1', subject },
+    { id: 'r-phone', proposed_changes: { phone: '204 555 0199' }, created_at: new Date(), requested_by: 'u1', subject },
+    { id: 'r-email', proposed_changes: { email: 'new@x.co' }, created_at: new Date(), requested_by: 'u1', subject },
+  ];
+  const setup = () => {
+    const ctx = makeService();
+    ctx.scope.profileReviewWhere.mockReturnValue({});
+    (ctx.avatars as unknown as { resolve: jest.Mock }).resolve = jest.fn().mockResolvedValue(new Map());
+    ctx.prisma.profileChangeRequest.findMany.mockResolvedValue(queue);
+    return ctx;
+  };
+
+  it('a field manager never sees a contact change, nor the phone / email on other requests', async () => {
+    const { service } = setup();
+    const rows = await service.listReviewQueue(manager);
+    expect(rows.map((r) => r.id)).toEqual(['r-size']);
+    expect(rows[0].subject).toMatchObject({ email: null, phone: null, rep: { email: null, jacket_size: 'M' } });
+  });
+
+  it('an HR admin sees every request with the contact details', async () => {
+    const { service } = setup();
+    const rows = await service.listReviewQueue(admin);
+    expect(rows.map((r) => r.id)).toEqual(['r-size', 'r-phone', 'r-email']);
+    expect(rows[1].subject).toMatchObject({ email: 'rep@x.co', phone: '204 555 0100', rep: { email: 'rep.contact@x.co' } });
+  });
+
+  it('a field manager cannot approve a contact change (403, audited)', async () => {
+    const { service, prisma, audit } = setup();
+    prisma.profileChangeRequest.findUnique.mockResolvedValue({ id: 'r-phone', user_id: 'u1', status: 'pending', proposed_changes: { phone: '204 555 0199' } });
+    await expect(service.approve(manager, 'r-phone')).rejects.toThrow(/reviewed by an admin/);
+    await expect(service.reject(manager, 'r-phone')).rejects.toThrow(/reviewed by an admin/);
+    expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'access_denied', entityId: 'r-phone' }));
+  });
+
+  it('a contact change is not announced to the field manager', async () => {
+    const { service, prisma, scope } = makeService();
+    prisma.profileChangeRequest.create.mockResolvedValue({ id: 'req-9', status: 'pending', proposed_changes: {}, created_at: new Date() });
+    await service.requestProfileChange(self, { email: 'new@x.co' });
+    expect(scope.reviewerUserIds).toHaveBeenLastCalledWith('u1', { contactChange: true });
+    await service.requestProfileChange(self, { jacket_size: 'L' });
+    expect(scope.reviewerUserIds).toHaveBeenLastCalledWith('u1', { contactChange: false });
+  });
+});

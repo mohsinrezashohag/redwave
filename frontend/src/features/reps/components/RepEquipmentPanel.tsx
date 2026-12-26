@@ -20,7 +20,16 @@ import { useAssignEquipment, useMyEquipment, useRepEquipment, useUpdateEquipment
 import type { EquipmentStatus, RepEquipment } from '../reps.types';
 import styles from './reps.module.css';
 
-const TYPES = ['iPad', 'Phone', 'Laptop', 'Tablet'] as const;
+// iPad, ID card and car magnet are what Redwave hands every rep (team request 2026-12-27).
+const TYPES = ['iPad', 'ID card', 'Car magnet', 'Phone', 'Laptop', 'Tablet'] as const;
+/** What the identifier is for each type: the IMEI for an iPad, the card number for an ID card. */
+const IDENTIFIER: Record<string, { label: string; placeholder: string }> = {
+  iPad: { label: 'IMEI', placeholder: '356938035643809' },
+  'ID card': { label: 'Card number', placeholder: 'RW-0142' },
+  'Car magnet': { label: 'Magnet number or label', placeholder: 'Magnet 1' },
+  Phone: { label: 'IMEI', placeholder: '356938035643809' },
+};
+const DEFAULT_IDENTIFIER = { label: 'Serial number / asset tag', placeholder: 'DMPXK2Q1LMPF' };
 const OTHER = '__other__';
 const TYPE_OPTIONS = [...TYPES.map((t) => ({ value: t, label: t })), { value: OTHER, label: 'Other…' }];
 
@@ -63,7 +72,7 @@ export function RepEquipmentPanel({ repId, self = false }: { repId: string; self
       {canEdit && (
         <div className={styles.panelHead}>
           <Button variant="secondary" size="sm" leftIcon={<Plus size={14} />} onClick={() => setAssignOpen(true)}>
-            Assign equipment
+            Assign an asset
           </Button>
         </div>
       )}
@@ -72,7 +81,7 @@ export function RepEquipmentPanel({ repId, self = false }: { repId: string; self
         isError={list.isError}
         isEmpty={rows.length === 0}
         onRetry={() => list.refetch()}
-        emptyNode={<p className={styles.muted}>{self ? 'No equipment has been issued to you.' : 'No equipment issued to this rep.'}</p>}
+        emptyNode={<p className={styles.muted}>{self ? 'No assets have been issued to you.' : 'No assets issued to this rep.'}</p>}
       >
         <Table>
           <THead>
@@ -142,10 +151,11 @@ const assignSchema = z
     type: z.string().min(1, 'Pick a type'),
     other_type: z.string().max(50),
     identifier: z.string().trim().min(1, 'Required').max(100),
-    deposit_amount: z.string().regex(/^\d+(\.\d{1,2})?$/, 'Enter an amount, e.g. 150.00'),
+    // Optional: an ID card or a car magnet usually has no deposit. Blank is recorded as 0.00.
+    deposit_amount: z.string().regex(/^(\d+(\.\d{1,2})?)?$/, 'Enter an amount, e.g. 150.00'),
     assigned_date: z.string().min(1, 'Required'),
   })
-  .refine((v) => v.type !== OTHER || v.other_type.trim().length > 0, { path: ['other_type'], message: 'Name the equipment' });
+  .refine((v) => v.type !== OTHER || v.other_type.trim().length > 0, { path: ['other_type'], message: 'Name the asset' });
 type AssignValues = z.infer<typeof assignSchema>;
 
 function AssignEquipmentModal({ repId, open, onClose }: { repId: string; open: boolean; onClose: () => void }) {
@@ -158,6 +168,7 @@ function AssignEquipmentModal({ repId, open, onClose }: { repId: string; open: b
   });
   const errors = formState.errors;
   const type = useWatch({ control, name: 'type' });
+  const idField = IDENTIFIER[type] ?? DEFAULT_IDENTIFIER;
 
   const close = () => {
     reset();
@@ -168,12 +179,12 @@ function AssignEquipmentModal({ repId, open, onClose }: { repId: string; open: b
       {
         equipment_type: v.type === OTHER ? v.other_type.trim() : v.type,
         identifier: v.identifier.trim(),
-        deposit_amount: v.deposit_amount,
+        deposit_amount: v.deposit_amount.trim() || '0.00',
         assigned_date: v.assigned_date,
       },
       {
         onSuccess: (e) => {
-          toast({ title: 'Equipment assigned', description: `${e.equipment_type} ${e.identifier}`, tone: 'success' });
+          toast({ title: 'Asset assigned', description: `${e.equipment_type} ${e.identifier}`, tone: 'success' });
           close();
         },
         onError,
@@ -181,26 +192,26 @@ function AssignEquipmentModal({ repId, open, onClose }: { repId: string; open: b
     );
 
   return (
-    <Modal open={open} onOpenChange={(o) => !o && close()} title="Assign equipment">
+    <Modal open={open} onOpenChange={(o) => !o && close()} title="Assign an asset">
       <form className={styles.form} onSubmit={handleSubmit(onSubmit)} noValidate>
         <Controller
           control={control}
           name="type"
           render={({ field }) => (
             <FormField label="Type" required error={errors.type?.message}>
-              <Select options={TYPE_OPTIONS} value={field.value} onValueChange={field.onChange} aria-label="Equipment type" />
+              <Select options={TYPE_OPTIONS} value={field.value} onValueChange={field.onChange} aria-label="Asset type" />
             </FormField>
           )}
         />
         {type === OTHER && (
-          <FormField label="Equipment" required error={errors.other_type?.message}>
+          <FormField label="Asset" required error={errors.other_type?.message}>
             <Input {...register('other_type')} placeholder="Card reader" />
           </FormField>
         )}
-        <FormField label="Serial number / asset tag" required error={errors.identifier?.message}>
-          <Input {...register('identifier')} placeholder="DMPXK2Q1LMPF" className="mono" />
+        <FormField label={idField.label} required error={errors.identifier?.message}>
+          <Input {...register('identifier')} placeholder={idField.placeholder} className="mono" />
         </FormField>
-        <FormField label="Deposit" required error={errors.deposit_amount?.message} help="The amount the rep put down for it.">
+        <FormField label="Deposit" error={errors.deposit_amount?.message} help="The amount the rep put down for it. Leave empty if none.">
           <MoneyInput {...register('deposit_amount')} placeholder="150.00" />
         </FormField>
         <Controller

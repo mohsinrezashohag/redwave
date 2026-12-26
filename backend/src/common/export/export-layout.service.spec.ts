@@ -217,9 +217,16 @@ describe('the registry surface', () => {
     expect(Object.fromEntries(service.registry().map((r) => [r.report_type, r.applied]))).toEqual({
       payroll: true,
       statement: true,
-      sales: false,
+      sales: true,
       expenses: false,
     });
+  });
+
+  it('the sales export offers the address and phone columns, so a layout can move them', () => {
+    const { service } = make();
+    const sales = service.registry().find((r) => r.report_type === 'sales')!;
+    const keys = sales.fields.map((f) => f.key);
+    expect(keys).toEqual(expect.arrayContaining(['street', 'city', 'province', 'postal_code', 'customer_phone', 'mpu_id']));
   });
 
   it('exposes every report with its fields, default layout and sample row', () => {

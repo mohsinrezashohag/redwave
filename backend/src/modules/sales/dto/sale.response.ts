@@ -169,6 +169,18 @@ export class SaleResponse {
   @ApiProperty({ type: String, nullable: true, description: 'Customer phone, when given.' })
   customer_phone!: string | null;
 
+  @ApiProperty({ type: String, nullable: true, example: '49.895136, -97.138374', description: 'Customer GPS location, as typed.' })
+  gps_location!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, example: 'ORD-55821', description: 'PC ID / order number.' })
+  pc_id!: string | null;
+
+  @ApiProperty({
+    required: false,
+    description: "True when this caller may not see the customer phone and one is on file (admins only, 2026-12-27).",
+  })
+  customer_phone_hidden?: boolean;
+
   @ApiProperty({ type: String, nullable: true })
   mpu_id!: string | null;
 

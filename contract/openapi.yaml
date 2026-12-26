@@ -10756,6 +10756,9 @@ components:
           type: string
         email:
           type: string
+          nullable: true
+          description: Login email. null for a reviewer who may not see a rep's contact
+            details (only HR admins may).
         full_name:
           type: string
         phone:
@@ -12578,6 +12581,16 @@ components:
           type: string
           example: (780) 581-7603
           description: Customer phone, optional. Kept as written (max 30).
+        gps_location:
+          type: string
+          example: 49.895136, -97.138374
+          description: Customer's GPS location, optional. Typed as given (coordinates or a
+            map link), max 200.
+        pc_id:
+          type: string
+          example: ORD-55821
+          description: PC ID / order number. REQUIRED when a sale is entered by hand (422
+            without it); max 60.
         mpu_id:
           type: string
           description: Client house ID, where supplied (some clients do not provide one).
@@ -12793,6 +12806,20 @@ components:
           type: string
           nullable: true
           description: Customer phone, when given.
+        gps_location:
+          type: string
+          nullable: true
+          example: 49.895136, -97.138374
+          description: Customer GPS location, as typed.
+        pc_id:
+          type: string
+          nullable: true
+          example: ORD-55821
+          description: PC ID / order number.
+        customer_phone_hidden:
+          type: boolean
+          description: True when this caller may not see the customer phone and one is on
+            file (admins only, 2026-12-27).
         mpu_id:
           type: string
           nullable: true
@@ -12906,6 +12933,8 @@ components:
         - province_state
         - postal_code
         - customer_phone
+        - gps_location
+        - pc_id
         - mpu_id
         - is_greenfield
         - sale_type
@@ -13045,6 +13074,16 @@ components:
         - row_count
         - only_new
         - format
+    SaleExportColumnResponse:
+      type: object
+      properties:
+        field:
+          type: string
+        header:
+          type: string
+          nullable: true
+      required:
+        - field
     SaleExportResultResponse:
       type: object
       properties:
@@ -13058,9 +13097,16 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/SaleResponse"
+        columns:
+          description: "The columns of the file, in order: the Sales export layout in use,
+            else the default."
+          type: array
+          items:
+            $ref: "#/components/schemas/SaleExportColumnResponse"
       required:
         - export
         - rows
+        - columns
     SaleExportLogResponse:
       type: object
       properties:
@@ -13150,6 +13196,14 @@ components:
           type: string
           example: (780) 581-7603
           description: Customer phone. An empty string clears it.
+        gps_location:
+          type: string
+          example: 49.895136, -97.138374
+          description: Customer GPS location. An empty string clears it.
+        pc_id:
+          type: string
+          example: ORD-55821
+          description: PC ID / order number. Cannot be cleared once set.
         activation_date:
           type: string
           example: 2026-01-15

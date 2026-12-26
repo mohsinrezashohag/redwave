@@ -28,7 +28,7 @@ export function MyRepProfileSection() {
             HR. Contact HR if any of these is wrong.
           </p>
           <RepProfileCard rep={rep} self managerName={rep.field_manager_name} />
-          <Card title="Equipment">
+          <Card title="Assets">
             <RepEquipmentPanel repId={rep.id} self />
           </Card>
           <Card title="Documents">

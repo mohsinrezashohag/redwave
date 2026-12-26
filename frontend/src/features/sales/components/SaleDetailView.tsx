@@ -4,6 +4,7 @@
  * and the line items (product type + whether it is greenfield). The permitted actions are gated by `useCan`
  * AND the §16 lifecycle status — convenience only; the server is the real gate (CLAUDE §5). — SALE-004
  */
+import { gpsMapsHref } from '../saleLocation';
 import { Check, ClipboardCheck, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -202,7 +203,29 @@ export function SaleDetailView({ id }: { id: string }) {
                   {splitCityRegion(sale.city, sale.province_state).city ?? sale.city}, {sale.province_state} {sale.postal_code}
                 </dd>
                 <dt>Phone</dt>
-                <dd>{sale.customer_phone ? <a href={`tel:${sale.customer_phone}`}>{sale.customer_phone}</a> : '—'}</dd>
+                <dd>
+                  {sale.customer_phone ? (
+                    <a href={`tel:${sale.customer_phone}`}>{sale.customer_phone}</a>
+                  ) : sale.customer_phone_hidden ? (
+                    <span className={styles.muted}>Hidden (admins only)</span>
+                  ) : (
+                    '—'
+                  )}
+                </dd>
+                <dt>GPS location</dt>
+                <dd>
+                  {sale.gps_location ? (
+                    gpsMapsHref(sale.gps_location) ? (
+                      <a className="mono" href={gpsMapsHref(sale.gps_location) ?? undefined} target="_blank" rel="noreferrer">
+                        {sale.gps_location}
+                      </a>
+                    ) : (
+                      sale.gps_location
+                    )
+                  ) : (
+                    '—'
+                  )}
+                </dd>
               </dl>
             </Card>
 
@@ -212,6 +235,8 @@ export function SaleDetailView({ id }: { id: string }) {
                 <dd>{canViewClients ? clientName ?? '—' : '—'}</dd>
                 <dt>Sale date</dt>
                 <dd className="mono">{displayDate(sale.sale_date)}</dd>
+                <dt>PC ID / order number</dt>
+                <dd className="mono">{sale.pc_id ?? '—'}</dd>
                 <dt>MPU ID</dt>
                 <dd className="mono">{sale.mpu_id ?? '—'}</dd>
                 <dt>Activation date</dt>

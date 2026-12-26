@@ -22,7 +22,7 @@ const EDITOR: AuthUser = {
 };
 
 const managerUser = { id: 'mgr-1', status: 'active', user_roles: [{ role: { name: 'Manager' } }] };
-const dto = { rep_code: 'REDWAVE16', full_name: 'New Rep', field_manager_id: 'mgr-1', hire_date: '2026-11-16' };
+const dto = { rep_code: 'REDWAVE16', full_name: 'New Rep', field_manager_id: 'mgr-1', hire_date: '2026-11-16', phone: '204 555 0100', email: 'new@example.com' };
 
 function make() {
   const prisma = {

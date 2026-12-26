@@ -93,8 +93,15 @@ export function repFormSchema(mode: 'create' | 'edit', today: string, accountOnF
       status: z.enum(['active', 'terminated']),
       termination_date: z.string(),
       date_of_birth: z.string().refine((v) => !v || v <= today, 'Date of birth can’t be in the future'),
-      phone: z.string().refine((v) => !v || /^[+\d\s().-]{7,30}$/.test(v), 'Enter a valid phone number'),
-      email: z.string().refine((v) => !v || z.string().email().safeParse(v).success, 'Enter a valid email'),
+      // Required for every rep (team request 2026-12-27); the server refuses a rep without them too.
+      phone: z
+        .string()
+        .refine((v) => !!v.trim(), 'Phone number is required')
+        .refine((v) => !v.trim() || /^[+\d\s().-]{7,30}$/.test(v), 'Enter a valid phone number'),
+      email: z
+        .string()
+        .refine((v) => !!v.trim(), 'Email address is required')
+        .refine((v) => !v.trim() || z.string().email().safeParse(v.trim()).success, 'Enter a valid email'),
       address_street: z.string().max(200),
       address_city: z.string().max(100),
       address_province: z.string(),

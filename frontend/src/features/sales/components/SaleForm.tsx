@@ -55,7 +55,8 @@ const SELF = '__self__';
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const REGION_OPTIONS = regionOptions();
 
-const makeSchema = (requireRep: boolean) =>
+// requirePcId: a new sale, or an edit of a sale that already has one (it can be changed, never removed).
+const makeSchema = (requireRep: boolean, requirePcId: boolean) =>
   z
     .object({
       client_id: z.string().uuid({ message: 'Select a client' }),
@@ -69,6 +70,8 @@ const makeSchema = (requireRep: boolean) =>
       city_other: z.string().max(100).optional(),
       postal_code: z.string().min(1, 'Required').max(20),
       customer_phone: z.string().max(30, 'Use 30 characters or fewer').optional(),
+      gps_location: z.string().max(200, 'Use 200 characters or fewer').optional(),
+      pc_id: z.string().max(60, 'Use 60 characters or fewer'),
       mpu_id: z.string().max(100).optional(),
       sale_type: z.enum(['regular', 'greenfield', 'mdu', 'fttn', 'walleye', 'drop_permit']),
       product_ids: z.array(z.string().uuid()).min(1, 'Select at least one product'),
@@ -76,6 +79,9 @@ const makeSchema = (requireRep: boolean) =>
     .superRefine((v, ctx) => {
       if (v.city_choice === OTHER_CITY && !v.city_other?.trim()) {
         ctx.addIssue({ code: 'custom', path: ['city_other'], message: 'Enter the city' });
+      }
+      if (requirePcId && !v.pc_id.trim()) {
+        ctx.addIssue({ code: 'custom', path: ['pc_id'], message: 'Enter the PC ID or order number' });
       }
       if (requireRep && !v.rep_id) {
         ctx.addIssue({ code: 'custom', path: ['rep_id'], message: 'Select the rep who made this sale' });
@@ -101,6 +107,8 @@ function defaultsFor(sale: Sale | undefined, selfRepId: string | null): FormValu
       city_other: '',
       postal_code: '',
       customer_phone: '',
+      gps_location: '',
+      pc_id: '',
       mpu_id: '',
       sale_type: 'regular',
       product_ids: [],
@@ -122,6 +130,8 @@ function defaultsFor(sale: Sale | undefined, selfRepId: string | null): FormValu
     city_other: listed ? '' : sale.city,
     postal_code: sale.postal_code,
     customer_phone: sale.customer_phone ?? '',
+    gps_location: sale.gps_location ?? '',
+    pc_id: sale.pc_id ?? '',
     mpu_id: sale.mpu_id ?? '',
     sale_type: sale.sale_type ?? 'regular',
     product_ids: sale.sale_items.map((i) => i.product_id),
@@ -145,6 +155,8 @@ function changedFields(sale: Sale, v: FormValues): UpdateSaleBody {
   if (v.postal_code.trim() !== sale.postal_code) body.postal_code = v.postal_code.trim();
   // An emptied phone is sent as '' so the server clears it.
   if ((v.customer_phone ?? '').trim() !== (sale.customer_phone ?? '')) body.customer_phone = (v.customer_phone ?? '').trim();
+  if ((v.gps_location ?? '').trim() !== (sale.gps_location ?? '')) body.gps_location = (v.gps_location ?? '').trim();
+  if (v.pc_id.trim() && v.pc_id.trim() !== (sale.pc_id ?? '')) body.pc_id = v.pc_id.trim();
   if (v.sale_type !== (sale.sale_type ?? 'regular')) body.sale_type = v.sale_type;
   const before = [...sale.sale_items.map((i) => i.product_id)].sort().join(',');
   const after = [...v.product_ids].sort().join(',');
@@ -173,7 +185,7 @@ export function SaleForm({ sale }: { sale?: Sale } = {}) {
   const productTypes = useProductTypes('all', canViewClients);
 
   const { control, register, handleSubmit, watch, setValue, formState } = useForm<FormValues>({
-    resolver: zodResolver(makeSchema(requireRep)),
+    resolver: zodResolver(makeSchema(requireRep, !editing || !!sale?.pc_id)),
     defaultValues: defaultsFor(sale, repId),
   });
   const errors = formState.errors;
@@ -242,6 +254,8 @@ export function SaleForm({ sale }: { sale?: Sale } = {}) {
         province_state: values.province_state,
         postal_code: values.postal_code,
         customer_phone: values.customer_phone?.trim() || undefined,
+        gps_location: values.gps_location?.trim() || undefined,
+        pc_id: values.pc_id.trim(),
         mpu_id: values.mpu_id || undefined,
         sale_type: values.sale_type,
         items: values.product_ids.map((product_id) => ({ product_id })),
@@ -348,8 +362,23 @@ export function SaleForm({ sale }: { sale?: Sale } = {}) {
             <Input {...register('street')} placeholder="123 Main St" />
           </FormField>
           {/* The CUSTOMER's phone, so autofill must not drop the rep's own number in (§13.3 PrivateInput). */}
-          <FormField label="Customer phone" error={errors.customer_phone?.message} help="Optional.">
-            <PrivateInput {...register('customer_phone')} type="tel" inputMode="tel" placeholder="(204) 555-0123" />
+          {/* Admins only once saved (2026-12-27): anyone else edits the sale without seeing or changing it. */}
+          {sale?.customer_phone_hidden ? (
+            <FormField label="Customer phone" help="Only admins can see or change the customer phone.">
+              <Input value="Hidden" disabled aria-label="Customer phone" />
+            </FormField>
+          ) : (
+            <FormField
+              label="Customer phone"
+              error={errors.customer_phone?.message}
+              help={editing ? 'Optional.' : 'Optional. Only admins can see it after the sale is saved.'}
+            >
+              <PrivateInput {...register('customer_phone')} type="tel" inputMode="tel" placeholder="(204) 555-0123" />
+            </FormField>
+          )}
+          {/* Typed, not read from the device: many sales are made over the phone (2026-12-27). */}
+          <FormField label="GPS location" error={errors.gps_location?.message} help="Optional. Coordinates or a map link, as the customer gives it.">
+            <PrivateInput {...register('gps_location')} placeholder="49.895136, -97.138374" maxLength={200} />
           </FormField>
         </div>
 
@@ -423,6 +452,10 @@ export function SaleForm({ sale }: { sale?: Sale } = {}) {
               </FormField>
             )}
           />
+
+          <FormField label="PC ID / order number" required={!editing || !!sale?.pc_id} error={errors.pc_id?.message}>
+            <Input {...register('pc_id')} placeholder="ORD-55821" maxLength={60} className="mono" />
+          </FormField>
 
           <FormField
             label="MPU ID"
