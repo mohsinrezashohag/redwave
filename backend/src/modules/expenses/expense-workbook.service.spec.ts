@@ -81,35 +81,58 @@ describe('ExpenseWorkbookService.workbook', () => {
 
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(file.bytes as unknown as ArrayBuffer);
-    expect(wb.worksheets.map((w) => w.name)).toEqual(['Trips', 'Expenses', 'Week Summary', 'Dropdown options']);
+    // ONE sheet: no Trips / Expenses / Week Summary tabs, no hidden lists sheet.
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['Expense sheet']);
+    const ws = wb.getWorksheet('Expense sheet')!;
+    const text = (r: number, c: number) => ws.getRow(r).getCell(c).value;
 
-    const trips = wb.getWorksheet('Trips')!;
-    expect(trips.getRow(1).getCell(6).value).toBe('From');
-    const trip = trips.getRow(2);
-    expect(trip.getCell(3).value).toBe('Redwave33');
-    expect(trip.getCell(6).value).toBe('100 Innovation Dr, Winnipeg');
-    expect(trip.getCell(9).value).toBe(286.64);
-    expect(trip.getCell(10).value).toBe(128.99);
-    expect(trip.getCell(12).value).toBe('Keep the itemized bill');
-    expect(trips.getRow(3).getCell(8).value).toBe('TOTAL');
-    expect(trips.getRow(3).getCell(10).value).toMatchObject({ formula: 'SUM(J2:J2)', result: 128.99 });
+    expect(text(1, 1)).toBe('Expense sheet');
+    expect(ws.getRow(4).values).toEqual([
+      undefined, 'Date', 'Client', 'Type', 'Description', 'From', 'To / Area', 'Trip', 'KM', 'Mileage $', 'Lunch $', 'Dinner $',
+      'Meals $', 'Hotel $', 'Gas $', 'Other $', 'Total $', 'Receipt', 'Receipt Status', 'Status', 'Manager Notes',
+    ]);
+    expect(text(5, 1)).toBe('WEEK OF DEC 14, 2026 TO DEC 20, 2026');
+    expect(text(6, 1)).toBe('Muhammad Mustansar Javed  ·  Redwave33');
+    expect(ws.getRow(6).outlineLevel).toBe(2);
 
-    const exp = wb.getWorksheet('Expenses')!;
-    const meal = exp.getRow(2);
-    expect(meal.getCell(6).value).toBe('Lunch');
-    expect(meal.getCell(8).value).toBe(15);
-    expect(meal.getCell(9).value).toEqual({
+    // The trip line: route, km, mileage, and 0 in every other money column.
+    const trip = ws.getRow(7);
+    expect(trip.getCell(3).value).toBe('Mileage');
+    expect(trip.getCell(5).value).toBe('100 Innovation Dr, Winnipeg');
+    expect([8, 9, 10, 11, 12, 13, 14, 15, 16].map((c) => trip.getCell(c).value)).toEqual([286.64, 128.99, 0, 0, 0, 0, 0, 0, 128.99]);
+    expect(trip.getCell(20).value).toBe('Keep the itemized bill');
+    expect(trip.outlineLevel).toBe(2);
+
+    // The meal line: Lunch column, in-app receipt link, dropdowns inline.
+    const meal = ws.getRow(8);
+    expect(meal.getCell(3).value).toBe('Lunch');
+    expect(meal.getCell(10).value).toBe(15);
+    expect(meal.getCell(17).value).toEqual({
       text: 'View receipt (R1)',
       hyperlink: `http://localhost:5173/expenses/${items[1].id}?receipt=1`,
     });
-    expect(meal.getCell(10).value).toBe('Attached');
+    expect(meal.getCell(18).value).toBe('Attached');
+    expect(meal.getCell(19).dataValidation).toMatchObject({ type: 'list', formulae: ['"Draft,Submitted,Approved,Rejected,Sent back,On hold,Held - next week"'] });
 
-    const summary = wb.getWorksheet('Week Summary')!;
-    const agent = summary.getRow(5);
-    expect(agent.values).toEqual([undefined, 'Redwave33', 'Muhammad Mustansar Javed', 286.64, 128.99, 15, 0, 0, 0, 143.99]);
+    // Person subtotal, week total, grand total: SUBTOTAL formulas carrying the server totals.
+    expect(text(9, 1)).toBe('Muhammad Mustansar Javed total');
+    expect(ws.getRow(9).outlineLevel).toBe(1);
+    expect(ws.getRow(9).getCell(16).value).toMatchObject({ formula: 'SUBTOTAL(9,P7:P8)', result: 143.99 });
+    expect(text(10, 1)).toBe('Week of Dec 14, 2026 to Dec 20, 2026 total');
+    expect(ws.getRow(10).getCell(16).value).toMatchObject({ formula: 'SUBTOTAL(9,P6:P9)', result: 143.99 });
+    expect(text(12, 1)).toBe('GRAND TOTAL');
+    expect(ws.getRow(12).getCell(16).value).toMatchObject({ formula: 'SUBTOTAL(9,P5:P11)', result: 143.99 });
 
     expect(h.prisma.expenseExport.create).toHaveBeenCalled();
     expect(h.audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'export', entityId: 'export-1' }));
+  });
+
+  it('uses the item\'s own amount for a CAD item not yet approved (no frozen amount_cad yet)', async () => {
+    const pending = item({ status: 'submitted', amount: D('90.00'), amount_cad: null, category: 'hotel', field_values: null });
+    const file = await harness([pending]).service.workbook({}, user, 'csv');
+    const row = file.bytes.toString('utf8').split('\r\n')[1];
+    expect(row).toContain(',0.00,0.00,0.00,0.00,0.00,90.00,0.00,0.00,90.00,');
+    expect(row).not.toContain('converted');
   });
 });
 
