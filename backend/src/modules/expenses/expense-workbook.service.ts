@@ -25,11 +25,13 @@ import { AuthUser } from '../../common/rbac/auth-user.type';
 import { todayInWinnipeg } from '../../common/timezone';
 import { ExpenseItemFilters, ExpensesService } from './expenses.service';
 import { appLink, resolveAppBaseUrl } from '../../common/email/app-link';
+import { pdfSafe as safe, renderSheetPdf } from './expense-sheet.pdf';
 import {
   RECEIPT_STATUS_OPTIONS,
   STATUS_OPTIONS,
   SummaryRow,
   WorkbookItem,
+  buildSheetCsv,
   buildWorkbook,
   mealBucket,
   orderItems,
@@ -90,18 +92,33 @@ export class ExpenseWorkbookService {
   ) {}
 
   // ── Workbook ──────────────────────────────────────────────────────────────────
-  async workbook(filters: ExpenseItemFilters, user: AuthUser): Promise<RenderedExpenseFile> {
+  async workbook(filters: ExpenseItemFilters, user: AuthUser, format: SheetFormat = 'xlsx'): Promise<RenderedExpenseFile> {
     const { items } = await this.load(filters, user);
     const sheets = buildWorkbook(items);
     // A receipt link opens the expense in the app with its receipt showing. It never expires and stays
     // private: the reader signs in and the item's own visibility applies. No base URL, no link (fail safe).
     const base = resolveAppBaseUrl(process.env).baseUrl;
-    const receiptLink = (row: { itemId: string; receipt: string | null }): ExcelJS.CellValue =>
-      row.receipt == null
-        ? ''
-        : base
-          ? { text: `View receipt (${row.receipt})`, hyperlink: appLink(base, `/expenses/${row.itemId}`, { receipt: '1' }) }
-          : row.receipt;
+    const urlFor = (row: { itemId: string; receipt: string | null }): string | null =>
+      row.receipt && base ? appLink(base, `/expenses/${row.itemId}`, { receipt: '1' }) : null;
+    const receiptLink = (row: { itemId: string; receipt: string | null }): ExcelJS.CellValue => {
+      const url = urlFor(row);
+      return row.receipt == null ? '' : url ? { text: `View receipt (${row.receipt})`, hyperlink: url } : row.receipt;
+    };
+    const counts = { trips: sheets.trips.length, expenses: sheets.expenses.length };
+    const name = sheetFilename(filters);
+
+    if (format === 'csv') {
+      const csv = buildSheetCsv(sheets, (r) => urlFor(r) ?? r.receipt ?? '');
+      const filename = `${name}.csv`;
+      await this.record(filters, user, 'csv', filename, 'export', counts);
+      return { filename, contentType: 'text/csv; charset=utf-8', bytes: Buffer.from(csv, 'utf8') };
+    }
+    if (format === 'pdf') {
+      const bytes = await renderSheetPdf(sheets, { rangeText: rangeText(filters), generatedOn: todayInWinnipeg(), receiptLink: urlFor });
+      const filename = `${name}.pdf`;
+      await this.record(filters, user, 'pdf', filename, 'export', counts);
+      return { filename, contentType: 'application/pdf', bytes: Buffer.from(bytes) };
+    }
 
     const wb = new ExcelJS.Workbook();
     wb.creator = 'Redwave';
@@ -202,11 +219,8 @@ export class ExpenseWorkbookService {
     RECEIPT_STATUS_OPTIONS.forEach((v, i) => (lists.getCell(i + 1, 2).value = v));
 
     const bytes = Buffer.from(await wb.xlsx.writeBuffer());
-    const filename = `redwave-expenses-weekly-${rangeLabel(filters)}.xlsx`;
-    await this.record(filters, user, 'excel', filename, 'export', {
-      trips: sheets.trips.length,
-      expenses: sheets.expenses.length,
-    });
+    const filename = `${name}.xlsx`;
+    await this.record(filters, user, 'excel', filename, 'export', counts);
     return { filename, contentType: XLSX, bytes };
   }
 
@@ -232,7 +246,7 @@ export class ExpenseWorkbookService {
     cover.drawText('Expense receipts', { x: 56, y: 720, size: 20, font: bold, color: rgb(0.1, 0.15, 0.3) });
     cover.drawText(safe(`Dates: ${rangeText(filters)}`), { x: 56, y: 690, size: 12, font });
     cover.drawText(`Receipts: ${withReceipt.length}`, { x: 56, y: 672, size: 12, font });
-    cover.drawText(safe(`Generated ${todayInWinnipeg()}. Each receipt is numbered (R1, R2...) as in the weekly sheet.`), {
+    cover.drawText(safe(`Generated ${todayInWinnipeg()}. Each receipt is numbered (R1, R2...) as in the expense sheet.`), {
       x: 56,
       y: 648,
       size: 10,
@@ -255,7 +269,7 @@ export class ExpenseWorkbookService {
     }
 
     const out = Buffer.from(await pdf.save());
-    const filename = `redwave-expense-receipts-${rangeLabel(filters)}.pdf`;
+    const filename = `${sheetFilename(filters, 'expense-receipts')}.pdf`;
     await this.record(filters, user, 'pdf', filename, 'download', { receipts: withReceipt.length });
     return { filename, contentType: 'application/pdf', bytes: out };
   }
@@ -301,7 +315,7 @@ export class ExpenseWorkbookService {
   private async record(
     filters: ExpenseItemFilters,
     user: AuthUser,
-    format: 'excel' | 'pdf',
+    format: 'excel' | 'pdf' | 'csv',
     filename: string,
     action: 'export' | 'download',
     counts: Record<string, number>,
@@ -314,7 +328,7 @@ export class ExpenseWorkbookService {
         pay_period_id: filters.pay_period_id ?? null,
         scope_filters: {
           ...filters,
-          kind: format === 'excel' ? 'weekly_workbook' : 'receipts',
+          kind: action === 'download' ? 'receipts' : 'expense_sheet',
           rep_scope: repScope.level === 'all' ? null : repScope.repIds,
         } as Prisma.InputJsonValue,
         format,
@@ -420,8 +434,15 @@ function toWorkbookItem(r: LoadedItem, categoryLabel: string, receiptRequired: b
   };
 }
 
-function rangeLabel(f: ExpenseItemFilters): string {
-  return [f.from, f.to].filter(Boolean).join('-to-') || todayInWinnipeg();
+export type SheetFormat = 'xlsx' | 'csv' | 'pdf';
+
+/**
+ * The file name, by the app's export convention (`lib/export/exportFilename` on the web side):
+ * `redwave-expense-sheet[-<from>_<to>]-<generated>`. With no dates chosen it is just the generic name + date.
+ */
+export function sheetFilename(f: ExpenseItemFilters, source = 'expense-sheet'): string {
+  const period = f.from && f.to ? `${f.from}_${f.to}` : (f.from ?? f.to ?? '');
+  return ['redwave', source, period, todayInWinnipeg().replace(/-/g, '')].filter(Boolean).join('-');
 }
 
 function rangeText(f: ExpenseItemFilters): string {
@@ -429,16 +450,6 @@ function rangeText(f: ExpenseItemFilters): string {
   if (f.from) return `from ${f.from}`;
   if (f.to) return `up to ${f.to}`;
   return 'all dates';
-}
-
-/** The standard PDF fonts only carry Latin-1; swap anything else so a name never breaks the file. */
-function safe(text: string): string {
-  return text
-    .replace(/[→]/g, '->')
-    .replace(/[‘’]/g, "'")
-    .replace(/[“”]/g, '"')
-    .replace(/[–—]/g, '-')
-    .replace(/[^\x20-\x7E\xA0-\xFF]/g, '?');
 }
 
 function captionFor(item: WorkbookItem, number: string): string {

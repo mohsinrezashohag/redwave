@@ -1,5 +1,5 @@
 import * as ExcelJS from 'exceljs';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFName, PDFString } from 'pdf-lib';
 import { Prisma } from '@prisma/client';
 import { UnprocessableEntityException } from '@nestjs/common';
 import { ExpenseWorkbookService, MAX_RECEIPTS } from './expense-workbook.service';
@@ -77,7 +77,7 @@ describe('ExpenseWorkbookService.workbook', () => {
     expect(h.expenses.filterWhere).toHaveBeenCalledWith({ from: '2026-12-14', to: '2026-12-20' }, user);
     const where = h.prisma.expenseItem.findMany.mock.calls[0][0].where;
     expect(where.AND).toContainEqual({ is_personal: false });
-    expect(file.filename).toBe('redwave-expenses-weekly-2026-12-14-to-2026-12-20.xlsx');
+    expect(file.filename).toMatch(/^redwave-expense-sheet-2026-12-14_2026-12-20-\d{8}\.xlsx$/);
 
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(file.bytes as unknown as ArrayBuffer);
@@ -110,6 +110,39 @@ describe('ExpenseWorkbookService.workbook', () => {
 
     expect(h.prisma.expenseExport.create).toHaveBeenCalled();
     expect(h.audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'export', entityId: 'export-1' }));
+  });
+});
+
+describe('ExpenseWorkbookService.workbook — other formats', () => {
+  it('names the file generically when no dates are chosen', async () => {
+    const file = await harness([item()]).service.workbook({}, user);
+    expect(file.filename).toMatch(/^redwave-expense-sheet-\d{8}\.xlsx$/);
+  });
+
+  it('writes one CSV table with the in-app receipt link', async () => {
+    const it1 = item();
+    const h = harness([it1]);
+    const file = await h.service.workbook({ from: '2026-12-14', to: '2026-12-20' }, user, 'csv');
+    expect(file.filename).toMatch(/\.csv$/);
+    expect(file.contentType).toContain('text/csv');
+    const text = file.bytes.toString('utf8');
+    expect(text).toContain(`http://localhost:5173/expenses/${it1.id}?receipt=1`);
+    expect(h.prisma.expenseExport.create.mock.calls[0][0].data.format).toBe('csv');
+  });
+
+  it('writes a PDF with a clickable receipt link', async () => {
+    const it1 = item();
+    const file = await harness([it1]).service.workbook({}, user, 'pdf');
+    expect(file.filename).toMatch(/\.pdf$/);
+    const pdf = await PDFDocument.load(file.bytes);
+    expect(pdf.getPageCount()).toBeGreaterThanOrEqual(1);
+    const annots = pdf.getPage(0).node.Annots()!;
+    const uris = annots.asArray().map((ref) => {
+      const annot = pdf.context.lookup(ref, PDFDict);
+      const action = annot.lookup(PDFName.of('A'), PDFDict);
+      return action.lookup(PDFName.of('URI'), PDFString).decodeText();
+    });
+    expect(uris).toEqual([`http://localhost:5173/expenses/${it1.id}?receipt=1`]);
   });
 });
 

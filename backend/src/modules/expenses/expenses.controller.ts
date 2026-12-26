@@ -37,7 +37,7 @@ import { ReviewDto } from './dto/review.dto';
 import { BulkReviewDto } from './dto/bulk-review.dto';
 import { ListExpenseItemsQuery } from './dto/list-items.query';
 import { CreateFieldConfigDto, UpdateFieldConfigDto } from './dto/field-config.dto';
-import { CreateExportDto, ExpenseFileExportDto } from './dto/export.dto';
+import { CreateExportDto, ExpenseFileExportDto, ExpenseSheetExportDto } from './dto/export.dto';
 import { ExpenseWorkbookService, RenderedExpenseFile } from './expense-workbook.service';
 import {
   BulkReviewResultResponse,
@@ -234,15 +234,17 @@ export class ExpenseExportsController {
   @Post('workbook')
   @RequirePermission('expenses', 'export')
   @ApiOperation({
-    summary: 'Download the weekly mileage sheet (Excel)',
+    summary: 'Download the expense sheet (Excel, CSV or PDF)',
     description:
-      'Requires expenses:export. Trips (one row per person per day: from/to, claim km, mileage, lunch, dinner, gas, ' +
-      'hotel, other, status, notes, receipt numbers) + Week Summary, over the caller-scoped, filtered items. ' +
-      'Personal items are excluded. Recorded in expense_exports.',
+      'Requires expenses:export. Over the caller-scoped, filtered items (personal items excluded): Trips (one row ' +
+      'per km claim), Expenses (one row per other item, meals as Lunch / Dinner) and Week Summary. Each receipt ' +
+      'links to the expense in the app. Excel has the three sheets; CSV is one table; PDF has the three ' +
+      'sections. Recorded in expense_exports.',
   })
-  @ApiProduces('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-  async workbook(@Body() dto: ExpenseFileExportDto, @CurrentUser() user: AuthUser, @Res() res: Response) {
-    sendFile(res, await this.files.workbook(dto, user));
+  @ApiProduces('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'text/csv', 'application/pdf')
+  async workbook(@Body() dto: ExpenseSheetExportDto, @CurrentUser() user: AuthUser, @Res() res: Response) {
+    const { format, ...filters } = dto;
+    sendFile(res, await this.files.workbook(filters, user, format ?? 'xlsx'));
   }
 
   @Post('receipts')
@@ -251,7 +253,7 @@ export class ExpenseExportsController {
     summary: 'Download the receipts for a selection (one PDF)',
     description:
       'Requires expenses:export. Every receipt in the caller-scoped, filtered items, one per page, captioned with ' +
-      'the same R-numbers as the weekly sheet. 422 above 300 receipts; 503 when storage is not configured. ' +
+      'the same R-numbers as the expense sheet. 422 above 300 receipts; 503 when storage is not configured. ' +
       'Audited as a download.',
   })
   @ApiProduces('application/pdf')

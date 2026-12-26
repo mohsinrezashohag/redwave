@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ExportFormat, ExpenseReportStatus } from '@prisma/client';
-import { IsEnum, IsOptional, IsString, IsUUID, Matches } from 'class-validator';
+import { IsEnum, IsIn, IsOptional, IsString, IsUUID, Matches } from 'class-validator';
 
 /**
  * Request an expense export. — SRS EXP-010
@@ -69,4 +69,12 @@ export class ExpenseFileExportDto {
   @IsOptional()
   @IsString()
   search?: string;
+}
+
+/** The expense sheet: the same filters plus the file type. */
+export class ExpenseSheetExportDto extends ExpenseFileExportDto {
+  @ApiPropertyOptional({ enum: ['xlsx', 'csv', 'pdf'], default: 'xlsx' })
+  @IsOptional()
+  @IsIn(['xlsx', 'csv', 'pdf'])
+  format?: 'xlsx' | 'csv' | 'pdf';
 }

@@ -3223,3 +3223,21 @@ expenses (mileage, meals, hotel, gas) with each receipt reachable from its row, 
   pictures embedded in the xlsx (no PDF receipts, heavy file). Login keeps the query, so the link survives a
   sign-in. The R-numbers still match the Receipts PDF, which stays in the menu for printing.
 - Menu entry renamed "Weekly expense sheet (Excel)".
+
+## The expense sheet becomes the expense export: CSV / Excel / PDF (2026-12-27)
+
+**Request:** "Weekly expense sheet (Excel)" should not be a separate option, and files need a proper name:
+the chosen dates, else a generic "expense sheet".
+**Built (migration `20261227000000_export_format_csv`, additive: `ExportFormat` += `csv`):**
+- `POST /v1/expense-exports/workbook` takes `format` (`xlsx` default · `csv` · `pdf`, `ExpenseSheetExportDto`).
+  CSV = ONE table (`buildSheetCsv`: a row per trip or expense in the shared order, a trip's Amount is its
+  mileage, an expense's Claim KM is 0.00, a TOTAL row, BOM for Excel; the Receipt cell is the in-app link).
+  PDF = `expense-sheet.pdf.ts` (pdf-lib, landscape tables for Trips / Expenses / Week Summary, header repeated
+  per page, TOTAL rows, page numbers, each receipt a URI link annotation into the app).
+- FE: with no grouping and `expenses:export`, the Export split button's Excel (default) / CSV / PDF call the
+  server; Receipts (PDF) and Print follow. Grouped modes keep the browser-built buckets (+ Receipts PDF). A
+  caller without `expenses:export` keeps the old browser-built item list (the server would 403).
+- Names: `redwave-expense-sheet-<from>_<to>-<generated>`, or `redwave-expense-sheet-<generated>` with no dates
+  (server `sheetFilename` mirrors `exportFilename`); receipts `redwave-expense-receipts-...`.
+**Behaviour change:** the ungrouped export no longer lists personal items or the Tags column (the sheet is the
+reimbursement view, EXP-012).

@@ -189,6 +189,7 @@ enum KmRateStream {
 enum ExportFormat {
   pdf
   excel
+  csv
 }
 
 enum DocumentType {
