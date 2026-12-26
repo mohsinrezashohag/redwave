@@ -1,8 +1,9 @@
 /**
  * ExpenseWorkbookService — the server-built expense files (2026-12-26).
  *
- * - `workbook`: the weekly mileage sheet (Trips + Week Summary), the layout of the team's own
- *   "Mileage ERP sample sheet", as an .xlsx.
+ * - `workbook`: the weekly expense sheet (Trips + Expenses + Week Summary), the layout of the team's own
+ *   "Mileage ERP sample sheet (Last)", as an .xlsx. Each row with a receipt links to the expense in the app,
+ *   which opens the receipt (`/expenses/:id?receipt=1`): the link never expires and the reader must sign in.
  * - `receipts`: one PDF holding every receipt in the same selection, one per page, each captioned with its
  *   number (R1, R2...), person, date, type and amount. The workbook's Receipts column uses the same numbers.
  *
@@ -23,10 +24,13 @@ import { StorageService } from '../../common/storage/storage.service';
 import { AuthUser } from '../../common/rbac/auth-user.type';
 import { todayInWinnipeg } from '../../common/timezone';
 import { ExpenseItemFilters, ExpensesService } from './expenses.service';
+import { appLink, resolveAppBaseUrl } from '../../common/email/app-link';
 import {
+  RECEIPT_STATUS_OPTIONS,
+  STATUS_OPTIONS,
+  SummaryRow,
   WorkbookItem,
-  buildTripRows,
-  buildWeekSummary,
+  buildWorkbook,
   mealBucket,
   orderItems,
   receiptNumbers,
@@ -52,6 +56,7 @@ const ITEM_SELECT = {
   rep_id: true,
   submitted_by: true,
   category: true,
+  description: true,
   expense_date: true,
   amount: true,
   amount_cad: true,
@@ -87,89 +92,121 @@ export class ExpenseWorkbookService {
   // ── Workbook ──────────────────────────────────────────────────────────────────
   async workbook(filters: ExpenseItemFilters, user: AuthUser): Promise<RenderedExpenseFile> {
     const { items } = await this.load(filters, user);
-    const trips = buildTripRows(items);
-    const summary = buildWeekSummary(trips);
+    const sheets = buildWorkbook(items);
+    // A receipt link opens the expense in the app with its receipt showing. It never expires and stays
+    // private: the reader signs in and the item's own visibility applies. No base URL, no link (fail safe).
+    const base = resolveAppBaseUrl(process.env).baseUrl;
+    const receiptLink = (row: { itemId: string; receipt: string | null }): ExcelJS.CellValue =>
+      row.receipt == null
+        ? ''
+        : base
+          ? { text: `View receipt (${row.receipt})`, hyperlink: appLink(base, `/expenses/${row.itemId}`, { receipt: '1' }) }
+          : row.receipt;
 
     const wb = new ExcelJS.Workbook();
     wb.creator = 'Redwave';
-    const ws = wb.addWorksheet('Trips', { views: [{ state: 'frozen', ySplit: 1 }] });
-    ws.columns = [
+    // The dropdown lists live on a hidden last sheet (added below), as in the team's own file.
+    const statusList = `'Dropdown options'!$A$1:$A$${STATUS_OPTIONS.length}`;
+    const receiptList = `'Dropdown options'!$B$1:$B$${RECEIPT_STATUS_OPTIONS.length}`;
+
+    // Trips — one row per kilometre claim.
+    const trips = sheet(wb, 'Trips', [
       { header: 'Week Start', key: 'weekStart', width: 13 },
       { header: 'Trip Date', key: 'date', width: 13 },
       { header: 'Agent ID', key: 'agentId', width: 12 },
       { header: 'Agent Name', key: 'agentName', width: 26 },
-      { header: 'Client', key: 'client', width: 9 },
+      { header: 'Client', key: 'client', width: 8 },
       { header: 'From', key: 'from', width: 30 },
       { header: 'To / Area', key: 'to', width: 30 },
       { header: 'Trip Type', key: 'tripType', width: 11 },
       { header: 'Claim KM', key: 'claimKm', width: 10 },
-      { header: 'Mileage $', key: 'mileage', width: 10 },
-      { header: 'Lunch $', key: 'lunch', width: 9 },
-      { header: 'Dinner $', key: 'dinner', width: 9 },
-      { header: 'Meals (other) $', key: 'mealsOther', width: 14 },
-      { header: 'Gas $', key: 'gas', width: 9 },
-      { header: 'Hotel $', key: 'hotel', width: 9 },
-      { header: 'Other $', key: 'other', width: 9 },
-      { header: 'Day Total $', key: 'dayTotal', width: 11 },
-      { header: 'Status', key: 'status', width: 12 },
+      { header: 'Mileage $', key: 'mileage', width: 11 },
+      { header: 'Status', key: 'status', width: 16 },
       { header: 'Manager Notes', key: 'notes', width: 36 },
-      { header: 'Receipts', key: 'receipts', width: 14 },
-    ];
-    ws.getRow(1).font = { bold: true };
-    const moneyKeys = ['claimKm', 'mileage', 'lunch', 'dinner', 'mealsOther', 'gas', 'hotel', 'other', 'dayTotal'] as const;
-    for (const r of trips) {
-      const row = ws.addRow({
+      { header: 'Receipt', key: 'receipt', width: 20 },
+    ]);
+    for (const r of sheets.trips) {
+      const row = trips.addRow({
         ...r,
         weekStart: dateCell(r.weekStart),
         date: dateCell(r.date),
-        ...Object.fromEntries(moneyKeys.map((k) => [k, Number(r[k])])),
+        claimKm: Number(r.claimKm),
+        mileage: Number(r.mileage),
+        receipt: receiptLink(r),
       });
-      row.getCell('weekStart').numFmt = DATE_FMT;
-      row.getCell('date').numFmt = DATE_FMT;
-      for (const k of moneyKeys) row.getCell(k).numFmt = MONEY_FMT;
+      formatRow(row, ['weekStart', 'date'], ['claimKm', 'mileage'], 'receipt');
+      row.getCell('status').dataValidation = listRule(statusList);
     }
+    totalRow(trips, sheets.trips.length, 'H', {
+      I: Number(sheets.tripTotals.claimKm),
+      J: Number(sheets.tripTotals.mileage),
+    });
 
+    // Expenses — meals (Lunch / Dinner), hotel, gas and everything else, one row each.
+    const exp = sheet(wb, 'Expenses', [
+      { header: 'Week Start', key: 'weekStart', width: 13 },
+      { header: 'Expense Date', key: 'date', width: 13 },
+      { header: 'Agent ID', key: 'agentId', width: 12 },
+      { header: 'Agent Name', key: 'agentName', width: 26 },
+      { header: 'Client', key: 'client', width: 8 },
+      { header: 'Category', key: 'category', width: 16 },
+      { header: 'Description', key: 'description', width: 32 },
+      { header: 'Amount $', key: 'amount', width: 11 },
+      { header: 'Receipt', key: 'receipt', width: 20 },
+      { header: 'Receipt Status', key: 'receiptStatus', width: 15 },
+      { header: 'Status', key: 'status', width: 16 },
+      { header: 'Manager Notes', key: 'notes', width: 36 },
+    ]);
+    for (const r of sheets.expenses) {
+      const row = exp.addRow({
+        ...r,
+        weekStart: dateCell(r.weekStart),
+        date: dateCell(r.date),
+        amount: Number(r.amount),
+        receipt: receiptLink(r),
+      });
+      formatRow(row, ['weekStart', 'date'], ['amount'], 'receipt');
+      row.getCell('receiptStatus').dataValidation = listRule(receiptList);
+      row.getCell('status').dataValidation = listRule(statusList);
+    }
+    totalRow(exp, sheets.expenses.length, 'G', { H: Number(sheets.expenseTotal) });
+
+    // Week Summary — per week and client; every empty amount is 0.00.
     const sum = wb.addWorksheet('Week Summary');
-    sum.columns = [
-      { key: 'a', width: 13 },
-      { key: 'b', width: 26 },
-      { key: 'c', width: 10 },
-      { key: 'd', width: 10 },
-      { key: 'e', width: 10 },
-      { key: 'f', width: 20 },
-      { key: 'g', width: 10 },
-    ];
-    if (summary.length === 0) sum.addRow(['No expenses in this selection.']);
-    for (const block of summary) {
+    sum.columns = [13, 26, 10, 11, 10, 10, 10, 10, 11].map((width) => ({ width }));
+    if (sheets.summary.length === 0) sum.addRow(['No expenses in this selection.']);
+    for (const block of sheets.summary) {
       const w = sum.addRow(['Week Start', dateCell(block.weekStart)]);
       w.getCell(1).font = { bold: true };
       w.getCell(2).numFmt = DATE_FMT;
-      const c = sum.addRow(['Client', block.client || '—']);
-      c.getCell(1).font = { bold: true };
+      w.getCell(2).alignment = { horizontal: 'left' };
+      sum.addRow(['Client', block.client || '—']).getCell(1).font = { bold: true };
       sum.addRow([]);
-      sum.addRow(['Agent ID', 'Agent Name', 'Claim KM', 'Mileage $', 'Meals $', 'Gas / Hotel / Other $', 'Total $']).font = { bold: true };
-      const line = (r: (typeof block.rows)[number], label?: string) => {
+      styleHeader(sum.addRow(['Agent ID', 'Agent Name', 'Claim KM', 'Mileage $', 'Meals $', 'Hotel $', 'Gas $', 'Other $', 'Total $']));
+      const line = (r: SummaryRow, label?: string) => {
         const row = sum.addRow([
           label ?? r.agentId,
           label ? '' : r.agentName,
-          Number(r.claimKm),
-          Number(r.mileage),
-          Number(r.meals),
-          Number(r.gasHotelOther),
-          Number(r.total),
+          ...[r.claimKm, r.mileage, r.meals, r.hotel, r.gas, r.other, r.total].map(Number),
         ]);
-        for (let i = 3; i <= 7; i += 1) row.getCell(i).numFmt = MONEY_FMT;
-        if (label) row.font = { bold: true };
+        for (let i = 3; i <= 9; i += 1) row.getCell(i).numFmt = MONEY_FMT;
+        if (label) styleTotal(row, 9);
       };
       for (const r of block.rows) line(r);
       line(block.total, 'TOTAL');
       sum.addRow([]);
       sum.addRow([]);
     }
+    const lists = wb.addWorksheet('Dropdown options', { state: 'hidden' });
+    STATUS_OPTIONS.forEach((v, i) => (lists.getCell(i + 1, 1).value = v));
+    RECEIPT_STATUS_OPTIONS.forEach((v, i) => (lists.getCell(i + 1, 2).value = v));
 
     const bytes = Buffer.from(await wb.xlsx.writeBuffer());
     const filename = `redwave-expenses-weekly-${rangeLabel(filters)}.xlsx`;
-    await this.record(filters, user, 'excel', filename, 'export', { rows: trips.length });
+    await this.record(filters, user, 'excel', filename, 'export', {
+      trips: sheets.trips.length,
+      expenses: sheets.expenses.length,
+    });
     return { filename, contentType: XLSX, bytes };
   }
 
@@ -232,11 +269,15 @@ export class ExpenseWorkbookService {
         select: ITEM_SELECT,
         orderBy: { expense_date: 'asc' },
       }),
-      this.prisma.expenseFieldConfig.findMany({ select: { category_key: true, label: true } }),
+      this.prisma.expenseFieldConfig.findMany({ select: { category_key: true, label: true, requires_receipt: true } }),
     ]);
-    const labels = new Map(configs.map((c) => [c.category_key, c.label]));
+    const config = new Map(configs.map((c) => [c.category_key, c]));
     const notes = await this.latestNotes(raw.map((r) => r.id));
-    const items = raw.map((r) => toWorkbookItem(r, labels.get(r.category) ?? r.category, notes.get(r.id) ?? null));
+    const items = raw.map((r) => {
+      const cfg = config.get(r.category);
+      // Absent config means a receipt is required (§13.10).
+      return toWorkbookItem(r, cfg?.label ?? r.category, cfg?.requires_receipt ?? true, notes.get(r.id) ?? null);
+    });
     return { items, raw };
   }
 
@@ -292,7 +333,64 @@ export class ExpenseWorkbookService {
 
 // ── Pure helpers (module-private) ─────────────────────────────────────────────────
 
-function toWorkbookItem(r: LoadedItem, categoryLabel: string, note: string | null): WorkbookItem {
+// ── Sheet styling ──
+const HEADER_FILL: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8ECF2' } };
+const TOTAL_FILL: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3F4F6' } };
+const LINK_FONT: Partial<ExcelJS.Font> = { color: { argb: 'FF1D4ED8' }, underline: true };
+
+function styleHeader(row: ExcelJS.Row): void {
+  row.font = { bold: true };
+  row.eachCell((c) => {
+    c.fill = HEADER_FILL;
+    c.border = { bottom: { style: 'thin', color: { argb: 'FF9CA3AF' } } };
+  });
+}
+
+function styleTotal(row: ExcelJS.Row, lastCol: number): void {
+  row.font = { bold: true };
+  for (let i = 1; i <= lastCol; i += 1) {
+    const c = row.getCell(i);
+    c.fill = TOTAL_FILL;
+    c.border = { top: { style: 'thin', color: { argb: 'FF9CA3AF' } } };
+  }
+}
+
+/** A list sheet with a styled, frozen, filterable header. */
+function sheet(wb: ExcelJS.Workbook, name: string, columns: Partial<ExcelJS.Column>[]): ExcelJS.Worksheet {
+  const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 1 }] });
+  ws.columns = columns;
+  styleHeader(ws.getRow(1));
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: columns.length } };
+  return ws;
+}
+
+function formatRow(row: ExcelJS.Row, dateKeys: string[], numberKeys: string[], linkKey: string): void {
+  for (const k of dateKeys) row.getCell(k).numFmt = DATE_FMT;
+  for (const k of numberKeys) row.getCell(k).numFmt = MONEY_FMT;
+  const link = row.getCell(linkKey);
+  if (link.value && typeof link.value === 'object') link.font = LINK_FONT;
+}
+
+function listRule(formula: string): ExcelJS.DataValidation {
+  return { type: 'list', allowBlank: true, formulae: [formula] };
+}
+
+/**
+ * A TOTAL row under a list: a SUM formula per amount column (so an edit in Excel re-totals), carrying the
+ * server's own total as its cached value. Empty lists total 0.00.
+ */
+function totalRow(ws: ExcelJS.Worksheet, count: number, labelCol: string, totals: Record<string, number>): void {
+  const row = ws.getRow(count + 2);
+  row.getCell(labelCol).value = 'TOTAL';
+  for (const [col, result] of Object.entries(totals)) {
+    const cell = row.getCell(col);
+    cell.value = count > 0 ? { formula: `SUM(${col}2:${col}${count + 1})`, result } : 0;
+    cell.numFmt = MONEY_FMT;
+  }
+  styleTotal(row, ws.columnCount);
+}
+
+function toWorkbookItem(r: LoadedItem, categoryLabel: string, receiptRequired: boolean, note: string | null): WorkbookItem {
   return {
     id: r.id,
     ownerKey: r.rep_id ?? `user:${r.submitted_by}`,
@@ -302,12 +400,14 @@ function toWorkbookItem(r: LoadedItem, categoryLabel: string, note: string | nul
     expenseDate: iso(r.expense_date),
     category: r.category,
     categoryLabel,
+    description: r.description,
     amountCad: r.amount_cad?.toFixed(2) ?? null,
     amount: r.amount.toFixed(2),
     currency: r.original_currency,
     status: r.status,
     fieldValues: (r.field_values as Record<string, unknown> | null) ?? null,
     hasReceipt: !!r.receipt_url,
+    receiptRequired,
     km: r.km_log
       ? {
           tripType: r.km_log.trip_type,

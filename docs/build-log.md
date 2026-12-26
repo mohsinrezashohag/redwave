@@ -3202,3 +3202,24 @@ per agent) and asked for the expense export in that shape, with the receipts att
 - FE: two items in the Expenses Export menu (`ExportMenu.extraItems`), gated on `expenses:export`; a meal with
   no description reads "Meals (Lunch)".
 **Not in the app, so not in the file:** the sheet's "On hold" / "Held - next week" statuses. No migration.
+
+## Weekly expense sheet, one file with receipt links (2026-12-27)
+
+**Request:** the team sent "Mileage ERP sample sheet (Last).xlsx" and asked for ONE organised file: all
+expenses (mileage, meals, hotel, gas) with each receipt reachable from its row, and 0 instead of blank.
+**Built (no migration, no new endpoint):**
+- The workbook now has the sample's three sheets: **Trips** (one row per km claim: from/to, trip type, claim
+  km, mileage, status, manager notes, receipt), **Expenses** (one row per other item: category, Lunch / Dinner
+  for meals, description [blank → the category], amount, receipt, Receipt Status Attached / Missing / Not
+  required from the category's `requires_receipt`, status, notes) and **Week Summary** (per week + client + agent:
+  Claim KM, Mileage, Meals, Hotel, Gas, Other, Total, every empty column 0.00, a TOTAL row). Trips and
+  Expenses end in a TOTAL row written as a SUM formula with the server's own total cached, so an edit in Excel
+  re-totals. Header fill, frozen header, filters, and Status / Receipt Status dropdowns from a hidden
+  "Dropdown options" sheet (the team's manual "On hold", "Held - next week" and "Doesn't match" are offered
+  there; the app never sets them). An unconverted foreign amount reads 0.00 with the reason in the notes.
+- **Receipt links:** "View receipt (R3)" links to `/expenses/:id?receipt=1` (`appLink` + `APP_BASE_URL`); the
+  detail page opens the in-app receipt viewer on that flag and drops it from the address. Chosen over a signed
+  storage URL (expires in a minute, or would expose a private file to anyone holding the sheet) and over
+  pictures embedded in the xlsx (no PDF receipts, heavy file). Login keeps the query, so the link survives a
+  sign-in. The R-numbers still match the Receipts PDF, which stays in the menu for printing.
+- Menu entry renamed "Weekly expense sheet (Excel)".

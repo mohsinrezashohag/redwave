@@ -94,7 +94,7 @@ export function ExpenseExportControls({ filters, groupMode, onGroupChange, confi
   };
   const serverItems: MenuEntry[] = canExport
     ? [
-        { label: 'Weekly mileage sheet (Excel)', icon: <FileSpreadsheet size={16} />, onSelect: () => void serverDownload('workbook') },
+        { label: 'Weekly expense sheet (Excel)', icon: <FileSpreadsheet size={16} />, onSelect: () => void serverDownload('workbook') },
         { label: 'Receipts (PDF)', icon: <Receipt size={16} />, onSelect: () => void serverDownload('receipts') },
       ]
     : [];

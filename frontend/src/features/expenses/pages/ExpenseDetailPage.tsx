@@ -5,8 +5,8 @@
  * is the real gate.
  */
 import { ArrowLeft, Eye, Pencil } from 'lucide-react';
-import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Badge, Button, Card, PageHeader } from '../../../components/ui';
 import { DataState } from '../../../components/data/DataState';
 import { useAuth } from '../../../auth/useAuth';
@@ -48,6 +48,18 @@ export default function ExpenseDetailPage() {
   const configs = useFieldConfigs();
   const clients = useClients(canViewClients);
   const [viewingReceipt, setViewingReceipt] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const hasReceipt = !!q.data?.receipt_url;
+
+  // `?receipt=1` (the link in the weekly expense sheet) opens the receipt once the item has loaded. The flag
+  // is dropped from the address so closing the viewer doesn't reopen it.
+  useEffect(() => {
+    if (searchParams.get('receipt') !== '1' || !hasReceipt) return;
+    setViewingReceipt(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete('receipt');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams, hasReceipt]);
 
   // The receipt opens in the in-app viewer; a fresh 60s signed URL is minted per view (the path itself is never
   // a viewable URL). — security.md
