@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../api/client';
 import { unwrap } from '../../../lib/query/unwrap';
 import { unwrapList } from '../../../lib/query/unwrapList';
-import type { ExportLayout, ExportRegistryEntry, SaveExportLayoutBody } from '../exportLayouts.types';
+import type { ExportLayout, ExportRegistryEntry, ReviseExportLayoutBody, SaveExportLayoutBody } from '../exportLayouts.types';
 
 export const exportLayoutKeys = {
   all: ['export-layouts'] as const,
@@ -38,6 +38,28 @@ export function useSaveExportLayout() {
   return useMutation({
     mutationFn: (body: SaveExportLayoutBody) =>
       unwrap<ExportLayout>(api.POST('/v1/export-layouts', { body })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: exportLayoutKeys.all }),
+  });
+}
+
+/** Edit a saved layout: the server stores a new version and puts it in use (the old one stays for history). */
+export function useReviseExportLayout() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: ReviseExportLayoutBody }) =>
+      unwrap<ExportLayout>(api.PUT('/v1/export-layouts/{id}', { params: { path: { id } }, body })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: exportLayoutKeys.all }),
+  });
+}
+
+/** Put a saved layout in use, or stop using it (the export then uses the built-in default). */
+export function useSetExportLayoutInUse() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, inUse }: { id: string; inUse: boolean }) =>
+      inUse
+        ? unwrap<ExportLayout>(api.POST('/v1/export-layouts/{id}/activate', { params: { path: { id } } }))
+        : unwrap<ExportLayout>(api.DELETE('/v1/export-layouts/{id}', { params: { path: { id } } })),
     onSuccess: () => qc.invalidateQueries({ queryKey: exportLayoutKeys.all }),
   });
 }

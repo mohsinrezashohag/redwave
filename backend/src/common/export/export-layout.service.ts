@@ -30,7 +30,14 @@ import {
   sampleRow,
   validateLayout,
 } from './export-fields.registry';
-import { SaveExportLayoutDto } from '../../modules/reporting/dto/export-layout.dto';
+import { ReviseExportLayoutDto, SaveExportLayoutDto } from '../../modules/reporting/dto/export-layout.dto';
+
+/**
+ * Report types whose export actually APPLIES a saved layout today. The registry also describes sales and
+ * expenses, but no export reads a layout for them yet, so the admin screen must not offer them: a layout
+ * saved there would change nothing, which is exactly the "it doesn't work" trap.
+ */
+export const APPLIED_REPORT_TYPES: readonly ReportType[] = ['payroll', 'statement'];
 
 /** Read a stored jsonb column list defensively — a malformed row must not crash a render. */
 function parseColumns(raw: unknown): LayoutColumn[] {
@@ -62,6 +69,7 @@ export class ExportLayoutService {
       })),
       default_columns: defaultLayout(type),
       sample_row: sampleRow(type),
+      applied: APPLIED_REPORT_TYPES.includes(type),
     }));
   }
 
@@ -78,7 +86,34 @@ export class ExportLayoutService {
       columns: parseColumns(r.columns),
       is_active: r.is_active,
       created_by: r.created_by,
+      created_at: r.created_at,
     }));
+  }
+
+  /** Validate a column list for a report type, or throw the named 422 the screen shows. */
+  private checked(reportType: string, raw: { field: string; header?: string }[]): LayoutColumn[] {
+    if (!isReportType(reportType)) {
+      throw new UnprocessableEntityException(
+        `Unknown report type '${reportType}'. Expected one of: ${REPORT_TYPES.join(', ')}.`,
+      );
+    }
+    const columns: LayoutColumn[] = raw.map((c) => ({ field: c.field, header: c.header }));
+    const errors = validateLayout(reportType, columns);
+    if (errors.length > 0) {
+      throw new UnprocessableEntityException({ message: 'invalid export layout', errors });
+    }
+    return columns;
+  }
+
+  /**
+   * ONE layout is in use per (report, client) scope: saving or switching one on switches the others in that
+   * scope off, so "Active" on the screen is exactly what the next export uses (`resolve`).
+   */
+  private deactivateScope(tx: Pick<PrismaService, 'exportLayout'>, reportType: string, clientId: string | null) {
+    return tx.exportLayout.updateMany({
+      where: { report_type: reportType, client_id: clientId, is_active: true },
+      data: { is_active: false },
+    });
   }
 
   /**
@@ -87,25 +122,19 @@ export class ExportLayoutService {
    * needed the file.
    */
   async save(dto: SaveExportLayoutDto, user: AuthUser) {
-    if (!isReportType(dto.report_type)) {
-      throw new UnprocessableEntityException(
-        `Unknown report type '${dto.report_type}'. Expected one of: ${REPORT_TYPES.join(', ')}.`,
-      );
-    }
-    const columns: LayoutColumn[] = dto.columns.map((c) => ({ field: c.field, header: c.header }));
-    const errors = validateLayout(dto.report_type, columns);
-    if (errors.length > 0) {
-      throw new UnprocessableEntityException({ message: 'invalid export layout', errors });
-    }
-
-    const created = await this.prisma.exportLayout.create({
-      data: {
-        name: dto.name,
-        report_type: dto.report_type,
-        client_id: dto.client_id ?? null,
-        columns: columns as unknown as object[],
-        created_by: user.id,
-      },
+    const columns = this.checked(dto.report_type, dto.columns);
+    const clientId = dto.client_id ?? null;
+    const created = await this.prisma.$transaction(async (tx) => {
+      await this.deactivateScope(tx, dto.report_type, clientId);
+      return tx.exportLayout.create({
+        data: {
+          name: dto.name,
+          report_type: dto.report_type,
+          client_id: clientId,
+          columns: columns as unknown as object[],
+          created_by: user.id,
+        },
+      });
     });
 
     await this.audit.log({
@@ -113,9 +142,65 @@ export class ExportLayoutService {
       entityType: 'export_layouts',
       entityId: created.id,
       action: 'create',
-      after: { name: dto.name, report_type: dto.report_type, client_id: dto.client_id ?? null, column_count: columns.length },
+      after: { name: dto.name, report_type: dto.report_type, client_id: clientId, column_count: columns.length },
     });
     return { ...created, columns };
+  }
+
+  /**
+   * Edit a saved layout. Stored as a NEW version (the old row is kept, switched off): an issued statement
+   * may point at the old row, and it must keep rendering exactly as issued (#2). The new version is the one
+   * in use.
+   */
+  async revise(id: string, dto: ReviseExportLayoutDto, user: AuthUser) {
+    const row = await this.prisma.exportLayout.findUnique({ where: { id } });
+    if (!row) {
+      throw new NotFoundException('Export layout not found');
+    }
+    const columns = this.checked(row.report_type, dto.columns);
+    const created = await this.prisma.$transaction(async (tx) => {
+      await this.deactivateScope(tx, row.report_type, row.client_id);
+      return tx.exportLayout.create({
+        data: {
+          name: dto.name,
+          report_type: row.report_type,
+          client_id: row.client_id,
+          columns: columns as unknown as object[],
+          created_by: user.id,
+        },
+      });
+    });
+    await this.audit.log({
+      actorId: user.id,
+      entityType: 'export_layouts',
+      entityId: created.id,
+      action: 'update',
+      before: { replaces: id, name: row.name, column_count: parseColumns(row.columns).length },
+      after: { name: dto.name, report_type: row.report_type, column_count: columns.length },
+    });
+    return { ...created, columns };
+  }
+
+  /** Put a saved layout back in use (switching off the one in use for its scope). */
+  async activate(id: string, user: AuthUser) {
+    const row = await this.prisma.exportLayout.findUnique({ where: { id } });
+    if (!row) {
+      throw new NotFoundException('Export layout not found');
+    }
+    const columns = this.checked(row.report_type, parseColumns(row.columns));
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await this.deactivateScope(tx, row.report_type, row.client_id);
+      return tx.exportLayout.update({ where: { id }, data: { is_active: true } });
+    });
+    await this.audit.log({
+      actorId: user.id,
+      entityType: 'export_layouts',
+      entityId: id,
+      action: 'update',
+      before: { is_active: row.is_active },
+      after: { is_active: true },
+    });
+    return { ...updated, columns };
   }
 
   /**

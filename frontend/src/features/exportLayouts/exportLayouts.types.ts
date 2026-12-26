@@ -11,3 +11,4 @@ export type ExportLayout = components['schemas']['ExportLayoutResponse'];
 export type ExportLayoutColumn = components['schemas']['ExportLayoutColumnResponse'];
 export type ExportRegistryEntry = components['schemas']['ExportRegistryEntryResponse'];
 export type SaveExportLayoutBody = components['schemas']['SaveExportLayoutDto'];
+export type ReviseExportLayoutBody = components['schemas']['ReviseExportLayoutDto'];

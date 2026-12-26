@@ -2,20 +2,22 @@
  * ExportLayoutsPage — /admin/export-layouts. Which columns an exported report carries, in what order,
  * under what headings. A Redwave format change becomes a settings change rather than a dev ticket.
  *
- * The export analogue of the import templates screen. What a report may offer comes from the SERVER's
- * field registry, which is where invariant #3 is enforced: the payroll report simply has no client-rate
- * field to pick, and the statement has no rep-pay field. The picker cannot express the violation because
- * the fields are not there — and the server rejects one anyway if it somehow arrives (§5).
+ * What a report may offer comes from the SERVER's field registry, which is where invariant #3 is enforced:
+ * the payroll report simply has no client-rate field to pick, and the statement has no rep-pay field. Only
+ * reports whose export actually applies a layout are offered (`applied`), so nothing saved here is inert.
+ *
+ * The editor opens on the layout IN USE for the chosen report (or the built-in default), so what you see is
+ * what the next export produces. A saved layout can be opened and edited (the server stores the edit as a new
+ * version, keeping the old one for statements issued with it, #2), put in use, or taken out of use. ONE layout
+ * is in use per report.
  *
  * A workbook with a live SUBTOTAL strip constrains the layout: money columns must stay contiguous and
- * required columns cannot be removed, because those formulas reference columns positionally. The screen
- * says so, and the server refuses a layout that breaks it with a named error rather than emitting a
- * workbook full of #REF!.
+ * required columns cannot be removed. The server refuses a layout that breaks it with a named error.
  *
  * Read `reports:view`; write `settings:edit`.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, RotateCcw, Save, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CircleCheck, CircleOff, Pencil, RotateCcw, Save, X } from 'lucide-react';
 import {
   Badge,
   Banner,
@@ -34,12 +36,22 @@ import {
   useToast,
 } from '../../../components/ui';
 import { DataState } from '../../../components/data/DataState';
+import { RowActions } from '../../../components/data/RowActions';
 import { useCan } from '../../../auth/useCan';
 import { isForbidden, useApiErrorToast } from '../../../lib/api/apiError';
+import { displayDate } from '../../../lib/format/date';
 import { AccessDenied } from '../../dashboards/components/AccessDenied';
-import { useExportLayouts, useExportRegistry, useSaveExportLayout } from '../api/useExportLayouts';
-import type { ExportLayoutColumn, ExportRegistryEntry } from '../exportLayouts.types';
+import {
+  useExportLayouts,
+  useExportRegistry,
+  useReviseExportLayout,
+  useSaveExportLayout,
+  useSetExportLayoutInUse,
+} from '../api/useExportLayouts';
+import type { ExportLayout, ExportLayoutColumn, ExportRegistryEntry } from '../exportLayouts.types';
 import styles from '../components/exportLayouts.module.css';
+
+const copyColumns = (cols: ExportLayoutColumn[]): ExportLayoutColumn[] => cols.map((c) => ({ ...c }));
 
 export default function ExportLayoutsPage() {
   const canView = useCan('reports:view');
@@ -50,47 +62,102 @@ export default function ExportLayoutsPage() {
   const registry = useExportRegistry(canView);
   const saved = useExportLayouts(undefined, canView);
   const save = useSaveExportLayout();
+  const revise = useReviseExportLayout();
+  const setInUse = useSetExportLayoutInUse();
 
+  const reports = useMemo(() => (registry.data ?? []).filter((r) => r.applied), [registry.data]);
   const [reportType, setReportType] = useState('payroll');
   const [name, setName] = useState('');
   const [columns, setColumns] = useState<ExportLayoutColumn[]>([]);
+  /** The saved layout open in the editor, or null for the built-in default / a new layout. */
+  const [editing, setEditing] = useState<ExportLayout | null>(null);
+  /** Which report the editor was last loaded for, so a background refetch never wipes unsaved edits. */
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
 
   const definition: ExportRegistryEntry | undefined = useMemo(
-    () => (registry.data ?? []).find((r) => r.report_type === reportType),
-    [registry.data, reportType],
+    () => reports.find((r) => r.report_type === reportType),
+    [reports, reportType],
   );
+  const labelOf = (type: string) => (registry.data ?? []).find((r) => r.report_type === type)?.label ?? type;
 
-  // Start from the report's built-in default whenever the report changes — an empty editor would invite
-  // building a layout from nothing and tripping the required-field rule immediately.
+  const openLayout = (layout: ExportLayout | null, def: ExportRegistryEntry) => {
+    setEditing(layout);
+    setName(layout?.name ?? '');
+    setColumns(copyColumns(layout ? layout.columns : def.default_columns));
+  };
+
+  // Open the report on the layout IN USE (report-wide), else the built-in default: what you see is what the
+  // next export produces. Runs once per report choice, never on a refetch.
   useEffect(() => {
-    if (definition) setColumns(definition.default_columns.map((c) => ({ ...c })));
-  }, [definition]);
+    if (!definition || !saved.data || loadedFor === reportType) return;
+    const inUse = saved.data.find((l) => l.report_type === reportType && l.is_active && !l.client_id) ?? null;
+    openLayout(inUse, definition);
+    setLoadedFor(reportType);
+  }, [definition, saved.data, reportType, loadedFor]);
 
   if (!canView || isForbidden(registry.error)) return <AccessDenied />;
 
   const fieldsByKey = new Map((definition?.fields ?? []).map((f) => [f.key, f]));
   const chosen = new Set(columns.map((c) => c.field));
   const available = (definition?.fields ?? []).filter((f) => !chosen.has(f.key));
+  const busy = save.isPending || revise.isPending;
 
   const move = (index: number, delta: number) => {
-    const next = [...columns];
     const target = index + delta;
-    if (target < 0 || target >= next.length) return;
+    if (target < 0 || target >= columns.length) return;
+    const next = [...columns];
     [next[index], next[target]] = [next[target], next[index]];
     setColumns(next);
   };
 
-  const onSave = () =>
+  const afterSave = (layout: ExportLayout, title: string) => {
+    toast({ title, description: 'It is now the layout in use for this report.', tone: 'success' });
+    if (definition) openLayout({ ...layout, is_active: true }, definition);
+  };
+
+  const onSaveNew = () =>
     save.mutate(
       { name: name.trim(), report_type: reportType, columns },
+      { onSuccess: (layout) => afterSave(layout, 'Layout saved'), onError },
+    );
+
+  const onSaveChanges = () => {
+    if (!editing) return;
+    revise.mutate(
+      { id: editing.id, body: { name: name.trim(), columns } },
+      { onSuccess: (layout) => afterSave(layout, 'Changes saved'), onError },
+    );
+  };
+
+  const onEdit = (layout: ExportLayout) => {
+    const def = reports.find((r) => r.report_type === layout.report_type);
+    if (!def) return;
+    setReportType(layout.report_type);
+    setLoadedFor(layout.report_type);
+    openLayout(layout, def);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const onInUse = (layout: ExportLayout, inUse: boolean) =>
+    setInUse.mutate(
+      { id: layout.id, inUse },
       {
         onSuccess: () => {
-          toast({ title: 'Layout saved', tone: 'success' });
-          setName('');
+          toast({
+            title: inUse ? `"${layout.name}" is now in use` : `"${layout.name}" is no longer in use`,
+            description: inUse ? undefined : 'Exports of this report use the built-in default until you choose a layout.',
+            tone: 'success',
+          });
+          if (editing?.id === layout.id) setEditing({ ...layout, is_active: inUse });
         },
         onError,
       },
     );
+
+  const startNew = () => {
+    if (!definition) return;
+    openLayout(null, definition);
+  };
 
   return (
     <div className={styles.page}>
@@ -110,15 +177,15 @@ export default function ExportLayoutsPage() {
           <Select
             aria-label="Report type"
             value={reportType}
-            onValueChange={setReportType}
-            options={(registry.data ?? []).map((r) => ({ value: r.report_type, label: r.label }))}
+            onValueChange={(v) => setReportType(v)}
+            options={reports.map((r) => ({ value: r.report_type, label: r.label }))}
           />
           {definition?.has_formula_strip && <Badge tone="warning">Fixed layout engine</Badge>}
         </div>
       </Card>
 
       <DataState
-        isLoading={registry.isLoading}
+        isLoading={registry.isLoading || saved.isLoading}
         isError={registry.isError}
         isEmpty={!definition}
         onRetry={() => registry.refetch()}
@@ -133,13 +200,23 @@ export default function ExportLayoutsPage() {
                   variant="tertiary"
                   size="sm"
                   leftIcon={<RotateCcw size={14} />}
-                  onClick={() => setColumns((definition?.default_columns ?? []).map((c) => ({ ...c })))}
+                  onClick={() => setColumns(copyColumns(definition?.default_columns ?? []))}
                 >
                   Reset to default
                 </Button>
               ) : undefined
             }
           >
+            <p className={styles.editing}>
+              {editing ? (
+                <>
+                  Editing <strong>{editing.name}</strong>{' '}
+                  {editing.is_active ? <Badge tone="success">In use</Badge> : <Badge tone="neutral">Not in use</Badge>}
+                </>
+              ) : (
+                <>Built-in default columns. Save them under a name to make your own layout.</>
+              )}
+            </p>
             <Table>
               <THead>
                 <TR>
@@ -181,8 +258,7 @@ export default function ExportLayoutsPage() {
                           <IconButton
                             label="Remove"
                             icon={<X size={14} />}
-                            // A required column has no remove control at all — the server would refuse it,
-                            // and offering an action that cannot succeed is worse than not offering it.
+                            // A required column has no remove control at all: the server would refuse it.
                             disabled={!canEdit || field?.required}
                             onClick={() => setColumns(columns.filter((_, xi) => xi !== i))}
                           />
@@ -223,7 +299,7 @@ export default function ExportLayoutsPage() {
         </div>
 
         {canEdit && (
-          <Card title="Save this layout">
+          <Card title={editing ? 'Save your changes' : 'Save this layout'}>
             <div className={styles.controls}>
               <Input
                 aria-label="Layout name"
@@ -231,16 +307,44 @@ export default function ExportLayoutsPage() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
-              <Button
-                variant="primary"
-                leftIcon={<Save size={16} />}
-                loading={save.isPending}
-                disabled={!name.trim() || columns.length === 0}
-                onClick={onSave}
-              >
-                Save layout
-              </Button>
+              {editing ? (
+                <>
+                  <Button
+                    variant="primary"
+                    leftIcon={<Save size={16} />}
+                    loading={revise.isPending}
+                    disabled={busy || !name.trim() || columns.length === 0}
+                    onClick={onSaveChanges}
+                  >
+                    Save changes
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    loading={save.isPending}
+                    disabled={busy || !name.trim() || columns.length === 0}
+                    onClick={onSaveNew}
+                  >
+                    Save as a new layout
+                  </Button>
+                  <Button variant="tertiary" disabled={busy} onClick={startNew}>
+                    Start from the default
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  variant="primary"
+                  leftIcon={<Save size={16} />}
+                  loading={save.isPending}
+                  disabled={busy || !name.trim() || columns.length === 0}
+                  onClick={onSaveNew}
+                >
+                  Save layout
+                </Button>
+              )}
             </div>
+            <p className={styles.note}>
+              A saved layout becomes the one in use for its report. The next export uses it.
+            </p>
           </Card>
         )}
 
@@ -262,16 +366,35 @@ export default function ExportLayoutsPage() {
                   <TH>Name</TH>
                   <TH>Report</TH>
                   <TH align="right">Columns</TH>
+                  <TH>Saved</TH>
                   <TH>Status</TH>
+                  {canEdit && <TH align="right">Actions</TH>}
                 </TR>
               </THead>
               <TBody>
                 {(saved.data ?? []).map((l) => (
                   <TR key={l.id}>
-                    <TD>{l.name}</TD>
-                    <TD>{l.report_type}</TD>
+                    <TD>
+                      {l.name}
+                      {l.client_id ? <span className={styles.muted}> (one client)</span> : null}
+                    </TD>
+                    <TD>{labelOf(l.report_type)}</TD>
                     <TD numeric>{l.columns.length}</TD>
-                    <TD>{l.is_active ? <Badge tone="success">Active</Badge> : <Badge tone="neutral">Inactive</Badge>}</TD>
+                    <TD>{displayDate(String(l.created_at))}</TD>
+                    <TD>{l.is_active ? <Badge tone="success">In use</Badge> : <Badge tone="neutral">Not in use</Badge>}</TD>
+                    {canEdit && (
+                      <TD align="right">
+                        <RowActions
+                          label={`Actions for ${l.name}`}
+                          items={[
+                            { label: 'Edit', icon: <Pencil size={14} />, onSelect: () => onEdit(l) },
+                            l.is_active
+                              ? { label: 'Stop using', icon: <CircleOff size={14} />, onSelect: () => onInUse(l, false) }
+                              : { label: 'Use this layout', icon: <CircleCheck size={14} />, onSelect: () => onInUse(l, true) },
+                          ]}
+                        />
+                      </TD>
+                    )}
                   </TR>
                 ))}
               </TBody>

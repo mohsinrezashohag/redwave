@@ -655,17 +655,20 @@ forbids.
   asking, and relaxing either one never relaxes the **money**: a missing amount is still a blocking
   Alert and the soft cap still warns. A blank description displays as the category label.
   **The expense sheet is THE expense export (2026-12-27).** Ungrouped, the Expenses Export menu's CSV / Excel /
-  PDF all call `POST /v1/expense-exports/workbook` with `format` (`xlsx` three sheets · `csv` one table · `pdf`
-  three sections): Trips one row per km claim (from/to, claim km = `billable_km`, mileage), Expenses one row per
-  other item (meals named Lunch / Dinner by `meal_type`, Receipt Status from `requires_receipt`), Week Summary per
-  week + client (Meals / Hotel / Gas / Other, every empty amount 0.00); notes = the latest review note in the
-  audit log. Grouped exports stay browser-built buckets; a caller without `expenses:export` keeps the
-  browser-built item list. `POST /v1/expense-exports/receipts` = every receipt in one PDF (R1, R2... in the
-  sheet's order, max 300). All take the list filters through `ExpensesService.filterWhere` (the screen's scope)
-  and leave personal items out. Files are named `redwave-expense-sheet[-<from>_<to>]-<generated>` (no dates →
-  just the generic name). Pure layout in `expense-workbook.logic.ts`, PDF in `expense-sheet.pdf.ts`. **A receipt
-  link in a file goes to the app (`/expenses/:id?receipt=1`, built with `appLink`), never a signed storage
-  URL**: it never expires and the reader must sign in, so the file leaks nothing.
+  PDF all call `POST /v1/expense-exports/workbook` with `format`. Excel and PDF are ONE sheet (no tabs): a band per
+  week (Mon–Sun) → a band per person → one line per expense (mileage, meals by `meal_type` as Lunch / Dinner,
+  hotel, gas, other; each amount in its own column, every other money column 0.00) → a person subtotal → a week
+  total → a grand total. In Excel the totals are `SUBTOTAL(9, …)` formulas with the server totals cached, and
+  outline groups (1 2 3) collapse to the totals. CSV is the same lines flat. Notes = the latest review note in the
+  audit log. **A CAD item not yet approved uses its own amount** (no `amount_cad` until approval, and CAD needs no
+  conversion); a foreign one reads 0.00 with "converted to CAD when approved". Grouped exports stay browser-built
+  buckets; a caller without `expenses:export` keeps the browser-built item list. `POST
+  /v1/expense-exports/receipts` = every receipt in one PDF (R1, R2... in the sheet's order, max 300). All take
+  the list filters through `ExpensesService.filterWhere` (the screen's scope) and leave personal items out.
+  Files are named `redwave-expense-sheet[-<from>_<to>]-<generated>`. Pure layout in `expense-workbook.logic.ts`
+  (`buildLedger`), PDF in `expense-sheet.pdf.ts`. **A receipt link in a file goes to the app
+  (`/expenses/:id?receipt=1`, built with `appLink`), never a signed storage URL**: it never expires and the
+  reader must sign in, so the file leaks nothing.
 - **Effective-dated config is APPEND-A-NEW-FUTURE-ROW** (#10). **Rates start on ANY date (2026-12-25)**: every rate form (billing, rep, product, product type, km) takes a plain `DatePicker` (today or later), not a pay period, because a commission report prices each sale by the rate in force on its own sale date. The UI shows a read-only
   current/pending/past table plus an "add rate" form; a future row supersedes the scope's pending
   row and bounds the current one **server-side**. Only **pending** rows may be edited or deleted.
@@ -825,3 +828,5 @@ surrounding code.
 17. **Sale type replaces the greenfield switch (2026-12-23, migration `20261223000000`).** `sales.sale_type` (`SaleType` enum: regular [default, top of the dropdown] / greenfield / mdu / fttn / walleye / drop_permit). `is_greenfield` is DERIVED from it (`sale-type.logic#greenfieldOf`) and written in the same update by `SalesService.applySaleType`, so the pay run still reads only `is_greenfield` (#9) and only Greenfield changes money; the other types are labels (list, detail, export, import `Sale type` column). The legacy `is_greenfield` boolean is still accepted everywhere (`resolveSaleType`: `sale_type` wins; false clears greenfield back to regular but never wipes MDU/FTTN...). Never write `is_greenfield` without `sale_type`.
 
 18. **The period calendars extend themselves (2026-12-25).** `PeriodExtensionService` (daily 02:30 Winnipeg + once after boot) APPENDS pay periods and billing weeks so a year ahead always exists (pure `payrun/period-extension.logic.ts`). It never moves or deletes a period, and if the shape in force no longer lines up with the last stored period it adds nothing and logs why; moving periods stays the guarded Regenerate on Period calendars. Only 2026 was ever seeded, which emptied every period picker on 25 Dec 2026.
+
+19. **Export layouts: ONE in use per report, and an edit is a new version (2026-12-27).** Saving, editing (`PUT /v1/export-layouts/:id`) or activating (`POST …/:id/activate`) a layout switches off every other layout for the same report + client scope in one tx, so `resolve` never has to pick between two. An edit never updates the old row: it creates a new one, because an issued statement keeps the layout it was issued with (`export_layout_id`, read back by `resolveFrozen`, #2). Statement and payroll exports apply a layout; the registry's `applied` flag says which, and the admin screen offers only those, so nothing saved there is inert. A new report type joins the screen only once its export reads the layout.
