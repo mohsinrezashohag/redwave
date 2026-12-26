@@ -13,6 +13,7 @@ import { ApiError } from '../../../lib/api/apiError';
 import { importKeys } from './keys';
 import type {
   CreateMappingBody,
+  UpdateMappingBody,
   ImportBatch,
   ImportFieldMapping,
   ImportPreview,
@@ -101,7 +102,26 @@ export function useSaveMapping() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: CreateMappingBody) => unwrap<ImportFieldMapping>(api.POST('/v1/import-mappings', { body })),
-    onSuccess: () => qc.invalidateQueries({ queryKey: importKeys.mappings() }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: importKeys.mappingsAll() }),
+  });
+}
+
+/** Rename a saved mapping and/or replace its columns. A name already used for the same source is a 409. */
+export function useUpdateMapping() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: UpdateMappingBody }) =>
+      unwrap<ImportFieldMapping>(api.PATCH('/v1/import-mappings/{id}', { params: { path: { id } }, body })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: importKeys.mappingsAll() }),
+  });
+}
+
+/** Delete a saved mapping. Batches staged with it keep their rows; they only lose the link. */
+export function useDeleteMapping() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => unwrap(api.DELETE('/v1/import-mappings/{id}', { params: { path: { id } } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: importKeys.mappingsAll() }),
   });
 }
 

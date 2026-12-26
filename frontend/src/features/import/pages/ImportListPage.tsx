@@ -16,6 +16,7 @@ import { useClients } from '../../clients/api/useClients';
 import { useImports } from '../api/useImports';
 import { ImportStatusBadge } from '../components/ImportStatusBadge';
 import { TemplatesPanel } from '../components/TemplatesPanel';
+import { SavedMappingsPanel } from '../components/SavedMappingsPanel';
 import { kindOf } from '../import.types';
 import styles from '../components/import.module.css';
 import type { ImportBatchStatus } from '../import.types';
@@ -109,6 +110,8 @@ export default function ImportListPage() {
           </TBody>
         </Table>
       </DataState>
+
+      <SavedMappingsPanel clientName={clientName} />
 
       <TemplatesPanel />
     </div>

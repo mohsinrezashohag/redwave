@@ -3274,3 +3274,18 @@ once per report choice, never on a refetch; it says what it holds; the table sho
 date, In use / Not in use, and Edit · Use this layout · Stop using; when editing, Save changes or Save as a new
 layout. Only applied reports are listed. No migration. Tests: export-layout service spec (save switches the
 scope off, revise creates a new version and is refused when invalid, activate, 404s, applied flags).
+
+## Saved import mappings can be renamed, updated and deleted (2026-12-27)
+
+**Found by** an app-wide sweep for half-built controls after the Export layouts fix. A mapping could only be
+created: "Save mapping" always added a new record, so the picker on New import only grew, duplicates included,
+and nothing listed mappings. `PATCH`/`DELETE /v1/import-mappings/:id` existed but no screen called them, and
+DELETE would have been a masked 500 for any mapping a batch had used (the `import_batches.field_mapping_id` FK).
+A mapping saved for one migration type (Reps) was also offered for every other one (Clients...), because
+mappings are stored per source and every master-data migration shares `master_migration`.
+**Fix (no migration):** names unique per source + client (409 + `existing_id`); update audits before/after;
+delete unlinks batches then deletes in one tx; the list carries `batch_count`. Frontend: a Saved mappings card
+on the import home (Used for, Client, Columns, Imports, Rename / Delete), "Replace it?" on a name clash, "Update
+<name>" on a batch staged with a mapping, the query key now includes the source, and `mappings.logic` offers a
+mapping only for import types whose template has all its fields (a mapping that fits none is offered for all
+types of its source, never hidden). Tests: `import-mappings.spec.ts` (9), `mappings.logic.test.ts` (3).

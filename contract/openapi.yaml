@@ -17636,6 +17636,9 @@ components:
             type: string
         created_by:
           type: string
+        batch_count:
+          type: number
+          description: How many import batches were staged with this mapping.
       required:
         - id
         - name
@@ -17643,6 +17646,7 @@ components:
         - client_id
         - mapping_json
         - created_by
+        - batch_count
     CreateMappingDto:
       type: object
       properties:

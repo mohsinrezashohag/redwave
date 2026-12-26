@@ -2,14 +2,17 @@
  * MappingEditor — adjust + save the column→field mapping for a staged batch (IMP-002). The server already
  * auto-suggested a mapping at upload; this lets the operator fix mismatches: each system field → a Select of
  * the parsed source columns. "Apply" re-maps + re-classifies the stored rows (remap, no re-upload); "Save"
- * persists a reusable mapping for next time. The system fields come from the target template; the source
+ * persists a reusable mapping for next time (a name already saved offers to replace it), and when the batch was
+ * staged with a saved mapping, "Update" stores the corrected columns back into it. The system fields come from the target template; the source
  * columns from the rows' raw_data keys.
  */
 import { Save, Wand2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Button, Card, FormField, Input, Select, useToast } from '../../../components/ui';
-import { useApiErrorToast } from '../../../lib/api/apiError';
-import { useRemap, useSaveMapping } from '../api/useImportMutations';
+import { Button, Card, FormField, Input, Select, useConfirm, useToast } from '../../../components/ui';
+import { ApiError, useApiErrorToast } from '../../../lib/api/apiError';
+import { useCan } from '../../../auth/useCan';
+import { useImportMappings } from '../api/useImports';
+import { useRemap, useSaveMapping, useUpdateMapping } from '../api/useImportMutations';
 import { templateForKind } from '../templates';
 import styles from './import.module.css';
 import type { ImportBatch, KindDef } from '../import.types';
@@ -33,6 +36,12 @@ export function MappingEditor({ batch, kind }: { batch: ImportBatch; kind?: Kind
   const onError = useApiErrorToast();
   const remap = useRemap();
   const save = useSaveMapping();
+  const update = useUpdateMapping();
+  const { confirm, dialog } = useConfirm();
+  const canEditMappings = useCan('import:edit');
+  const savedQ = useImportMappings(batch.source_type);
+  // The saved mapping this batch was staged with, if it still exists: its columns can be updated in place.
+  const linked = (savedQ.data ?? []).find((m) => m.id === batch.field_mapping_id);
 
   const fields = templateForKind(kind?.kind ?? '')?.fields ?? [];
   const sourceColumns = useMemo(() => {
@@ -56,11 +65,35 @@ export function MappingEditor({ batch, kind }: { batch: ImportBatch; kind?: Kind
       { onSuccess: () => toast({ title: 'Mapping applied', tone: 'success' }), onError },
     );
 
+  const replace = (id: string, name: string) =>
+    update.mutate(
+      { id, body: { mapping_json: toBody() } },
+      { onSuccess: () => { toast({ title: `"${name}" updated`, tone: 'success' }); setMappingName(''); }, onError },
+    );
+
   const onSave = () => {
-    if (!mappingName.trim()) return;
+    const name = mappingName.trim();
+    if (!name) return;
     save.mutate(
-      { name: mappingName.trim(), source_type: batch.source_type, client_id: batch.client_id ?? undefined, mapping_json: toBody() },
-      { onSuccess: () => { toast({ title: 'Mapping saved', tone: 'success' }); setMappingName(''); }, onError },
+      { name, source_type: batch.source_type, client_id: batch.client_id ?? undefined, mapping_json: toBody() },
+      {
+        onSuccess: () => { toast({ title: 'Mapping saved', tone: 'success' }); setMappingName(''); },
+        onError: (err) => {
+          // Same name already saved for this source: offer to replace it rather than adding a duplicate.
+          const existing = err instanceof ApiError && err.status === 409 ? (err.details as { existing_id?: string } | undefined)?.existing_id : undefined;
+          if (existing && canEditMappings) {
+            confirm({
+              title: `Replace "${name}"?`,
+              description: 'A saved mapping already has this name. Replacing it stores these columns under it. Imports already done are not affected.',
+              confirmLabel: 'Replace',
+              destructive: false,
+              onConfirm: () => replace(existing, name),
+            });
+          } else {
+            onError(err);
+          }
+        },
+      },
     );
   };
 
@@ -84,8 +117,14 @@ export function MappingEditor({ batch, kind }: { batch: ImportBatch; kind?: Kind
       <div className={styles.mapActions}>
         <Button leftIcon={<Wand2 size={16} />} variant="primary" size="sm" loading={remap.isPending} onClick={onApply}>Apply mapping</Button>
         <Input value={mappingName} onChange={(e) => setMappingName(e.target.value)} placeholder="Save as… (e.g. RF Now monthly)" maxLength={120} />
-        <Button leftIcon={<Save size={16} />} variant="secondary" size="sm" loading={save.isPending} disabled={!mappingName.trim()} onClick={onSave}>Save mapping</Button>
+        <Button leftIcon={<Save size={16} />} variant="secondary" size="sm" loading={save.isPending} disabled={!mappingName.trim() || update.isPending} onClick={onSave}>Save mapping</Button>
+        {linked && canEditMappings && (
+          <Button variant="tertiary" size="sm" loading={update.isPending} disabled={save.isPending} onClick={() => replace(linked.id, linked.name)}>
+            Update “{linked.name}”
+          </Button>
+        )}
       </div>
+      {dialog}
     </Card>
   );
 }

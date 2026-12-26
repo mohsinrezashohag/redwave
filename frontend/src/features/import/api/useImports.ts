@@ -12,7 +12,7 @@ import type { ImportBatch, ImportBatchDetail, ImportFieldMapping, ImportFilters,
 /** Saved field mappings (optionally scoped to a source type). */
 export function useImportMappings(source_type?: ImportSourceType, enabled = true) {
   return useQuery({
-    queryKey: importKeys.mappings(),
+    queryKey: importKeys.mappings(source_type),
     queryFn: () => unwrapList<ImportFieldMapping>(api.GET('/v1/import-mappings', { params: { query: source_type ? { source_type } : {} } })),
     enabled,
   });

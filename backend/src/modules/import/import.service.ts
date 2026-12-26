@@ -799,42 +799,95 @@ export class ImportService {
   }
 
   // ── Saved field mappings (IMP-002) ──────────────────────────────────────────────────
-  listMappings(query: { source_type?: ImportSourceType; client_id?: string }) {
-    return this.prisma.importFieldMapping.findMany({
+  // A mapping is a named, reusable configuration. Names are unique per source + client (case-insensitive), so
+  // saving "RF Now monthly" twice is refused with 409 naming the existing one, and the screen offers to
+  // replace it, instead of the picker quietly growing duplicates.
+  async listMappings(query: { source_type?: ImportSourceType; client_id?: string }) {
+    const rows = await this.prisma.importFieldMapping.findMany({
       where: { ...(query.source_type ? { source_type: query.source_type } : {}), ...(query.client_id ? { client_id: query.client_id } : {}) },
+      include: { _count: { select: { import_batches: true } } },
       orderBy: { name: 'asc' },
     });
+    return rows.map(({ _count, ...m }) => ({ ...m, batch_count: _count.import_batches }));
   }
 
   async createMapping(dto: { name: string; source_type: ImportSourceType; client_id?: string; mapping_json: Record<string, string> }, user: AuthUser) {
+    const name = dto.name.trim();
+    await this.assertMappingNameFree(name, dto.source_type, dto.client_id ?? null);
     const mapping = await this.prisma.importFieldMapping.create({
-      data: { name: dto.name, source_type: dto.source_type, client_id: dto.client_id ?? null, mapping_json: dto.mapping_json, created_by: user.id },
+      data: { name, source_type: dto.source_type, client_id: dto.client_id ?? null, mapping_json: dto.mapping_json, created_by: user.id },
     });
-    await this.audit.log({ actorId: user.id, entityType: 'import_field_mappings', entityId: mapping.id, action: 'create', after: { name: dto.name, source_type: dto.source_type } });
-    return mapping;
+    await this.audit.log({ actorId: user.id, entityType: 'import_field_mappings', entityId: mapping.id, action: 'create', after: { name, source_type: dto.source_type } });
+    return { ...mapping, batch_count: 0 };
   }
 
   async updateMapping(id: string, dto: { name?: string; mapping_json?: Record<string, string> }, user: AuthUser) {
-    await this.getMapping(id);
+    const before = await this.getMapping(id);
+    const name = dto.name?.trim();
+    if (name !== undefined && name.toLowerCase() !== before.name.toLowerCase()) {
+      await this.assertMappingNameFree(name, before.source_type, before.client_id, id);
+    }
     const mapping = await this.prisma.importFieldMapping.update({
       where: { id },
-      data: { ...(dto.name !== undefined ? { name: dto.name } : {}), ...(dto.mapping_json !== undefined ? { mapping_json: dto.mapping_json } : {}) },
+      data: { ...(name !== undefined ? { name } : {}), ...(dto.mapping_json !== undefined ? { mapping_json: dto.mapping_json } : {}) },
+      include: { _count: { select: { import_batches: true } } },
     });
-    await this.audit.log({ actorId: user.id, entityType: 'import_field_mappings', entityId: id, action: 'edit' });
-    return mapping;
+    await this.audit.log({
+      actorId: user.id,
+      entityType: 'import_field_mappings',
+      entityId: id,
+      action: 'edit',
+      before: { name: before.name, mapping_json: before.mapping_json },
+      after: { name: mapping.name, mapping_json: mapping.mapping_json },
+    });
+    const { _count, ...rest } = mapping;
+    return { ...rest, batch_count: _count.import_batches };
   }
 
+  /**
+   * Delete a saved mapping. Batches staged with it keep their rows and their applied mapping (remap reads the
+   * mapping it is sent, never the saved one), so they only lose the pointer. Without unlinking them first the
+   * foreign key refused the delete and the user saw a server error for any mapping that had ever been used.
+   */
   async removeMapping(id: string, user: AuthUser) {
-    await this.getMapping(id);
-    await this.prisma.importFieldMapping.delete({ where: { id } });
-    await this.audit.log({ actorId: user.id, entityType: 'import_field_mappings', entityId: id, action: 'delete' });
+    const mapping = await this.getMapping(id);
+    const unlinked = await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.importBatch.updateMany({ where: { field_mapping_id: id }, data: { field_mapping_id: null } });
+      await tx.importFieldMapping.delete({ where: { id } });
+      return count;
+    });
+    await this.audit.log({
+      actorId: user.id,
+      entityType: 'import_field_mappings',
+      entityId: id,
+      action: 'delete',
+      before: { name: mapping.name, source_type: mapping.source_type, batches_unlinked: unlinked },
+    });
     return { success: true };
+  }
+
+  private async assertMappingNameFree(name: string, sourceType: ImportSourceType, clientId: string | null, exceptId?: string) {
+    const clash = await this.prisma.importFieldMapping.findFirst({
+      where: {
+        name: { equals: name, mode: 'insensitive' },
+        source_type: sourceType,
+        client_id: clientId,
+        ...(exceptId ? { id: { not: exceptId } } : {}),
+      },
+      select: { id: true, name: true },
+    });
+    if (clash) {
+      throw new ConflictException({
+        message: `A saved mapping called "${clash.name}" already exists. Replace it, or choose another name.`,
+        existing_id: clash.id,
+      });
+    }
   }
 
   private async getMapping(id: string) {
     const mapping = await this.prisma.importFieldMapping.findUnique({ where: { id } });
     if (!mapping) {
-      throw new NotFoundException('Field mapping not found');
+      throw new NotFoundException('Saved mapping not found');
     }
     return mapping;
   }
