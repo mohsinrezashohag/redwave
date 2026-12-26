@@ -7,7 +7,8 @@
  */
 
 /** `avatar` = a non-rep user's profile photo (JPEG/PNG only — enforced at claim). — 2026-11-12 */
-export const FILE_PURPOSES = ['receipt', 'document', 'avatar'] as const;
+/** `asset` = a photo or PDF of a rep's asset (iPad, ID card…), 2026-12-27. */
+export const FILE_PURPOSES = ['receipt', 'document', 'avatar', 'asset'] as const;
 export type FilePurpose = (typeof FILE_PURPOSES)[number];
 
 /** Allowed upload mimes. The FE compresses images to JPEG first; PDFs pass through. */

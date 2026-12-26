@@ -334,6 +334,7 @@ model User {
   expense_exports_generated     ExpenseExport[]            @relation("ExpenseExportGeneratedBy")
   km_rate_configs_created       KmRateConfig[]             @relation("KmRateConfigCreatedBy")
   rep_documents_deleted         RepDocument[]              @relation("RepDocumentDeletedBy")
+  rep_equipment_deleted         RepEquipment[]             @relation("RepEquipmentDeletedBy")
   report_exports_generated      ReportExport[]             @relation("ReportExportGeneratedBy")
   stored_files_uploaded         StoredFile[]               @relation("StoredFileUploadedBy")
   statements_generated          ClientStatement[]          @relation("StatementGeneratedBy")
@@ -584,16 +585,16 @@ model Rep {
 }
 
 model RepDocument {
-  id          String   @id @default(uuid()) @db.Uuid
-  rep_id      String   @db.Uuid
-  rep         Rep      @relation(fields: [rep_id], references: [id])
-  doc_type    String
-  file_url    String
-  uploaded_at DateTime @default(now())
+  id                         String    @id @default(uuid()) @db.Uuid
+  rep_id                     String    @db.Uuid
+  rep                        Rep       @relation(fields: [rep_id], references: [id])
+  doc_type                   String
+  file_url                   String
+  uploaded_at                DateTime  @default(now())
   /// Permits, PR card, driver's licence, passport: when it stops being valid (2026-11-12).
-  expires_on  DateTime? @db.Date
+  expires_on                 DateTime? @db.Date
   /// When the ID was issued — read by the document reader or typed by HR, confirmed by HR (2026-11-12).
-  issued_on   DateTime? @db.Date
+  issued_on                  DateTime? @db.Date
   /// HR-confirmed details read off an ID (2026-11-13), for the Data accuracy comparison. The document number
   /// is encrypted (field-cipher, like the SIN) and only ever shown masked.
   name_on_document           String?
@@ -602,9 +603,9 @@ model RepDocument {
   document_number_last4      String?
   /// Moved to "Recently deleted" (2026-11-12). Restorable for 30 days, then the daily purge removes the
   /// stored object and this row for good. Every read of live documents filters `deleted_at: null`.
-  deleted_at  DateTime?
-  deleted_by  String?   @db.Uuid
-  deleter     User?     @relation("RepDocumentDeletedBy", fields: [deleted_by], references: [id])
+  deleted_at                 DateTime?
+  deleted_by                 String?   @db.Uuid
+  deleter                    User?     @relation("RepDocumentDeletedBy", fields: [deleted_by], references: [id])
 
   @@index([rep_id, deleted_at])
   @@map("rep_documents")
@@ -620,7 +621,17 @@ model RepEquipment {
   assigned_date  DateTime        @db.Date
   returned_date  DateTime?       @db.Date
   status         EquipmentStatus
+  /// Optional photo or PDF of the asset (2026-12-27): a server-generated storage path ("assets/…"), claimed
+  /// from the unified upload pipeline. Never returned; responses carry `has_file` and the file opens through a
+  /// short-TTL signed URL.
+  file_path      String?
+  /// Moved to "Recently deleted" (2026-12-27), like rep documents: restorable for 30 days, then the daily purge
+  /// removes the stored object and this row. Every live read filters `deleted_at: null`.
+  deleted_at     DateTime?
+  deleted_by     String?         @db.Uuid
+  deleter        User?           @relation("RepEquipmentDeletedBy", fields: [deleted_by], references: [id])
 
+  @@index([rep_id, deleted_at])
   @@map("rep_equipment")
 }
 
@@ -658,23 +669,23 @@ model Client {
   is_active       Boolean
   created_at      DateTime @default(now())
 
-  products                Product[]
-  client_billing_rates    ClientBillingRate[]
-  custom_fields           ClientCustomField[]
-  incentives              Incentive[]
-  sales                   Sale[]
-  expense_items           ExpenseItem[]
-  expense_exports         ExpenseExport[]
-  km_rate_configs         KmRateConfig[]
+  products              Product[]
+  client_billing_rates  ClientBillingRate[]
+  custom_fields         ClientCustomField[]
+  incentives            Incentive[]
+  sales                 Sale[]
+  expense_items         ExpenseItem[]
+  expense_exports       ExpenseExport[]
+  km_rate_configs       KmRateConfig[]
   // Per-client REP-commission scope (null rows on those tables are the global fallback). A scope FK only —
   // no path from here to client_billing_rates; the two rate streams stay separate (#3).
-  commission_flat_rates   CommissionFlatRate[]
-  export_layouts          ExportLayout[]
-  client_statements       ClientStatement[]
-  client_invoices         ClientInvoice[]
-  client_expense_docs     ClientExpenseDocument[]
-  import_batches          ImportBatch[]
-  import_field_mappings   ImportFieldMapping[]
+  commission_flat_rates CommissionFlatRate[]
+  export_layouts        ExportLayout[]
+  client_statements     ClientStatement[]
+  client_invoices       ClientInvoice[]
+  client_expense_docs   ClientExpenseDocument[]
+  import_batches        ImportBatch[]
+  import_field_mappings ImportFieldMapping[]
 
   @@index([is_active]) // list filter (active/inactive)
   @@map("clients")
@@ -725,8 +736,8 @@ model Product {
   is_active        Boolean
   created_at       DateTime             @default(now())
 
-  client_billing_rates ClientBillingRate[]
-  sale_items           SaleItem[]
+  client_billing_rates  ClientBillingRate[]
+  sale_items            SaleItem[]
   // REP-PAY rates for this product. A separate stream from client_billing_rates above — the two are
   // never joined in any code path (#3); they merely hang off the same product.
   commission_flat_rates CommissionFlatRate[]
@@ -785,8 +796,6 @@ model CommissionFlatRate {
   @@map("commission_flat_rates")
 }
 
-
-
 // PAYROLL REPORT LINE — the frozen wide line behind Redwave's own payroll workbook, one row per SALE.
 //
 // Deliberately mirrors client_statement_lines in SHAPE and in nothing else. This is the REP-PAY stream:
@@ -798,13 +807,13 @@ model CommissionFlatRate {
 // finalize there is genuinely no money to report — the report is empty and says so rather than
 // recomputing a number that is not owed yet.
 model PayrollReportLine {
-  id         String  @id @default(uuid()) @db.Uuid
-  pay_run_id String  @db.Uuid
-  pay_run    PayRun  @relation(fields: [pay_run_id], references: [id])
-  sale_id    String  @db.Uuid
-  sale       Sale    @relation(fields: [sale_id], references: [id])
+  id         String @id @default(uuid()) @db.Uuid
+  pay_run_id String @db.Uuid
+  pay_run    PayRun @relation(fields: [pay_run_id], references: [id])
+  sale_id    String @db.Uuid
+  sale       Sale   @relation(fields: [sale_id], references: [id])
   /// Render order as frozen (sale_date, then sale_code) — stable across re-renders.
-  sort_order Int     @default(0)
+  sort_order Int    @default(0)
 
   // Who / where / what. `Agent ID` is the PARTNER-FACING code (reps.external_code, "Redwave11") — both of
   // Redwave's own workbooks key agents that way; the internal rep_code is retained for our tie-out and as
@@ -860,19 +869,19 @@ enum PeriodKind {
 }
 
 model PeriodConfig {
-  id         String     @id @default(uuid()) @db.Uuid
-  kind       PeriodKind
+  id                 String     @id @default(uuid()) @db.Uuid
+  kind               PeriodKind
   /// The first period's start date — 'YYYY-MM-DD' at UTC midnight, like every other date here.
-  anchor_date DateTime  @db.Date
+  anchor_date        DateTime   @db.Date
   /// Period length in days: 14 for the biweekly pay cycle, 7 for the weekly billing week.
-  length_days Int
+  length_days        Int
   /// Days after a period's END that reps are paid. Pay only — a bill has no payday, so this is null there.
   payday_offset_days Int?
-  effective_from DateTime  @db.Date
-  effective_to   DateTime? @db.Date
-  created_by     String    @db.Uuid
-  creator        User      @relation("PeriodConfigCreatedBy", fields: [created_by], references: [id])
-  created_at     DateTime  @default(now())
+  effective_from     DateTime   @db.Date
+  effective_to       DateTime?  @db.Date
+  created_by         String     @db.Uuid
+  creator            User       @relation("PeriodConfigCreatedBy", fields: [created_by], references: [id])
+  created_at         DateTime   @default(now())
 
   @@index([kind, effective_from])
   @@map("period_configs")
@@ -938,54 +947,54 @@ model Incentive {
 // ════════════════════════════════════════════════════════════════════════════════
 
 model Sale {
-  id                  String     @id @default(uuid()) @db.Uuid
-  sale_code           String     @unique
-  sale_date           DateTime   @db.Date // KING — governs the pay period. — §3 #7
-  activation_date     DateTime?  @db.Date // reference only; drives no logic
-  rep_id              String     @db.Uuid
-  rep                 Rep        @relation(fields: [rep_id], references: [id])
-  client_id           String     @db.Uuid
-  client              Client     @relation(fields: [client_id], references: [id])
+  id                    String     @id @default(uuid()) @db.Uuid
+  sale_code             String     @unique
+  sale_date             DateTime   @db.Date // KING — governs the pay period. — §3 #7
+  activation_date       DateTime?  @db.Date // reference only; drives no logic
+  rep_id                String     @db.Uuid
+  rep                   Rep        @relation(fields: [rep_id], references: [id])
+  client_id             String     @db.Uuid
+  client                Client     @relation(fields: [client_id], references: [id])
   // The display/search name. When the first/last pair is supplied it is DERIVED from them server-side, so the
   // two never disagree; sales entered before the split carry only this one (the statement splits them then).
-  customer_name       String
-  customer_first_name String?
-  customer_last_name  String?
-  street              String
-  city                String
-  province_state      String
-  postal_code         String
+  customer_name         String
+  customer_first_name   String?
+  customer_last_name    String?
+  street                String
+  city                  String
+  province_state        String
+  postal_code           String
   /// Customer contact phone, optional (App Review Feedback 2026-11-28). Free text, kept as written.
-  customer_phone      String?
+  customer_phone        String?
   /// The customer's GPS location, optional and typed as given (team request 2026-12-27). Free text, so a
   /// sale made over the phone can carry whatever the customer shares (coordinates, a map link). No logic.
-  gps_location        String?
+  gps_location          String?
   /// The partner's PC ID / order number (2026-12-27). Required when a sale is entered by hand (app rule);
   /// null on older and imported sales. Reference only.
-  pc_id               String?
+  pc_id                 String?
   /// What an import could not use and left empty (2026-11-30): one standard-format message each. Empty =
   /// nothing missing, or someone checked and dismissed it.
-  import_warnings     String[]   @default([])
-  mpu_id              String?
+  import_warnings       String[]   @default([])
+  mpu_id                String?
   /// Regular / Greenfield / MDU / FTTN / Walleye / Drop permit. `is_greenfield` is DERIVED from it
   /// (sale_type = greenfield) and written with it in one update, so the two never disagree.
-  sale_type           SaleType   @default(regular)
-  is_greenfield       Boolean
-  status              SaleStatus
-  validated_by        String?    @db.Uuid
-  validator           User?      @relation("SaleValidatedBy", fields: [validated_by], references: [id])
-  validated_at        DateTime?
-  pay_run_id          String?    @db.Uuid
-  pay_run             PayRun?    @relation(fields: [pay_run_id], references: [id])
-  import_batch_id     String?    @db.Uuid // provenance for imported sales (bulk-validated / historical); no FK (polymorphic, IMP-008)
+  sale_type             SaleType   @default(regular)
+  is_greenfield         Boolean
+  status                SaleStatus
+  validated_by          String?    @db.Uuid
+  validator             User?      @relation("SaleValidatedBy", fields: [validated_by], references: [id])
+  validated_at          DateTime?
+  pay_run_id            String?    @db.Uuid
+  pay_run               PayRun?    @relation(fields: [pay_run_id], references: [id])
+  import_batch_id       String?    @db.Uuid // provenance for imported sales (bulk-validated / historical); no FK (polymorphic, IMP-008)
   // Possible duplicate (same client + MPU as a live sale). Held until an admin/manager approves it; it cannot be
   // validated before. No FK (points at a sibling sale that may later be deleted). — client meeting 2026-11-16
-  duplicate_of_sale_id  String?   @db.Uuid
+  duplicate_of_sale_id  String?    @db.Uuid
   /// Why the sale was flagged: mpu | address | name (2026-11-28). Null when not flagged.
   duplicate_reason      String?
-  duplicate_approved_by String?   @db.Uuid
+  duplicate_approved_by String?    @db.Uuid
   duplicate_approved_at DateTime?
-  created_at          DateTime   @default(now())
+  created_at            DateTime   @default(now())
 
   sale_items             SaleItem[]
   clawbacks              Clawback[]
@@ -1107,26 +1116,26 @@ model PayRun {
 
   pay_run_lines        PayRunLine[]
   payroll_report_lines PayrollReportLine[]
-  sales             Sale[]
-  clawbacks         Clawback[]
+  sales                Sale[]
+  clawbacks            Clawback[]
 
   @@map("pay_runs")
 }
 
 model PayRunLine {
-  id                  String  @id @default(uuid()) @db.Uuid
-  pay_run_id          String  @db.Uuid
-  pay_run             PayRun  @relation(fields: [pay_run_id], references: [id])
-  rep_id              String  @db.Uuid
-  rep                 Rep     @relation(fields: [rep_id], references: [id])
+  id              String  @id @default(uuid()) @db.Uuid
+  pay_run_id      String  @db.Uuid
+  pay_run         PayRun  @relation(fields: [pay_run_id], references: [id])
+  rep_id          String  @db.Uuid
+  rep             Rep     @relation(fields: [rep_id], references: [id])
   // The rep's commission for the period, paid in full (no holdback since 2026-11-13).
-  commission          Decimal @db.Decimal(12, 2)
-  expense_total       Decimal @db.Decimal(12, 2)
-  incentive_total     Decimal @db.Decimal(12, 2)
-  bonus_amount        Decimal @db.Decimal(12, 2)
-  bonus_note          String?
-  clawback_total      Decimal @db.Decimal(12, 2)
-  net_payout          Decimal @db.Decimal(12, 2)
+  commission      Decimal @db.Decimal(12, 2)
+  expense_total   Decimal @db.Decimal(12, 2)
+  incentive_total Decimal @db.Decimal(12, 2)
+  bonus_amount    Decimal @db.Decimal(12, 2)
+  bonus_note      String?
+  clawback_total  Decimal @db.Decimal(12, 2)
+  net_payout      Decimal @db.Decimal(12, 2)
 
   @@map("pay_run_lines")
 }
@@ -1269,29 +1278,29 @@ model ExpenseKmStop {
 }
 
 model ExpenseFieldConfig {
-  id               String   @id @default(uuid()) @db.Uuid
-  category_key     String   @unique
-  label            String
+  id                   String                   @id @default(uuid()) @db.Uuid
+  category_key         String                   @unique
+  label                String
   // What this category DOES. The code branches on this, never on the key — see ExpenseCategoryBehaviour.
-  behaviour        ExpenseCategoryBehaviour @default(standard)
+  behaviour            ExpenseCategoryBehaviour @default(standard)
   // The seven day-one categories: their key + behaviour are locked (the SA may still edit label/fields/
   // caps/active). Mirrors product_type_catalogue.is_system. — packet 10
-  is_system        Boolean  @default(false)
-  requires_receipt Boolean
+  is_system            Boolean                  @default(false)
+  requires_receipt     Boolean
   // Whether an item in this category must carry a description. Config, not code — a home-made meal has
   // nothing to add beyond its category, and a forced description there is noise. — EXP-002a
-  requires_description Boolean @default(true)
-  is_active        Boolean
+  requires_description Boolean                  @default(true)
+  is_active            Boolean
   // Per-type FIELD SCHEMA (EXP-002a): the fields this category captures — an array of field defs
   // { key, label, type, required, options?, soft_cap? }. Config-driven (SA-editable via PATCH), NOT
   // hardcoded. A `required` field missing → Alert (blocks save); a `soft_cap` exceeded → Warning (EXP-013).
-  fields           Json     @default("[]")
+  fields               Json                     @default("[]")
   // Category-level soft cap on the item AMOUNT → a Warning when exceeded (e.g. the $30 meal cap). — EXP-013
-  amount_soft_cap  Decimal? @db.Decimal(12, 2)
-  created_by       String   @db.Uuid
-  creator          User     @relation("ExpenseFieldConfigCreatedBy", fields: [created_by], references: [id])
+  amount_soft_cap      Decimal?                 @db.Decimal(12, 2)
+  created_by           String                   @db.Uuid
+  creator              User                     @relation("ExpenseFieldConfigCreatedBy", fields: [created_by], references: [id])
 
-  items            ExpenseItem[]
+  items ExpenseItem[]
 
   @@map("expense_field_configs")
 }

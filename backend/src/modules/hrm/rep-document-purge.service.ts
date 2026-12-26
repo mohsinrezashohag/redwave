@@ -9,6 +9,9 @@
  * a file is never orphaned by a half-done purge. Idempotent: a re-run (or two instances) finds nothing new.
  * Owns no table. The delete itself was audited when HR made it; the purge is a system job (audit_log needs a
  * user), so it only logs counts to the server log (never a path or a name).
+ *
+ * 2026-12-27: rep ASSETS use the same bin, so the same run also purges `rep_equipment` rows deleted more than
+ * 30 days ago (their attached photo / PDF first, then the row), via `purgeExpiredEquipment`.
  */
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
@@ -40,8 +43,11 @@ export class RepDocumentPurgeService {
   @Cron('0 3 * * *', { name: 'rep-document-purge', timeZone: 'America/Winnipeg' })
   async runScheduled(): Promise<void> {
     try {
-      const r = await this.purgeExpired(new Date());
+      const now = new Date();
+      const r = await this.purgeExpired(now);
       if (r.due > 0) this.logger.log(`Rep document purge: ${r.purged} removed, ${r.failed} kept for retry`);
+      const e = await this.purgeExpiredEquipment(now);
+      if (e.due > 0) this.logger.log(`Rep asset purge: ${e.purged} removed, ${e.failed} kept for retry`);
     } catch (err) {
       this.logger.error(`Rep document purge failed: ${(err as Error).message}`);
     }
@@ -74,6 +80,40 @@ export class RepDocumentPurgeService {
       // Re-check deleted_at so a document restored in the meantime is never hard-deleted.
       const { count } = await this.prisma.repDocument.deleteMany({
         where: { id: { in: batch.map((d) => d.id) }, deleted_at: { lt: cutoff } },
+      });
+      result.purged += count;
+    }
+    return result;
+  }
+
+  /** Assets due for good (the script's dry run). */
+  async countDueEquipment(now: Date): Promise<number> {
+    return this.prisma.repEquipment.count({ where: { deleted_at: { lt: purgeCutoff(now) } } });
+  }
+
+  /** Same loop as documents: the attached object first, then the row (re-checking deleted_at). */
+  async purgeExpiredEquipment(now: Date): Promise<PurgeResult> {
+    const cutoff = purgeCutoff(now);
+    const result: PurgeResult = { due: 0, purged: 0, failed: 0 };
+    const skipped: string[] = [];
+    for (;;) {
+      const batch = await this.prisma.repEquipment.findMany({
+        where: { deleted_at: { lt: cutoff }, id: { notIn: skipped } },
+        select: { id: true, file_path: true },
+        orderBy: { deleted_at: 'asc' },
+        take: BATCH,
+      });
+      if (batch.length === 0) break;
+      result.due += batch.length;
+      const paths = batch.map((e) => e.file_path).filter((p): p is string => !!p);
+      const removed = await this.storage.remove(paths);
+      if (!removed) {
+        result.failed += batch.length;
+        skipped.push(...batch.map((e) => e.id));
+        continue;
+      }
+      const { count } = await this.prisma.repEquipment.deleteMany({
+        where: { id: { in: batch.map((e) => e.id) }, deleted_at: { lt: cutoff } },
       });
       result.purged += count;
     }

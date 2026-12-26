@@ -16,6 +16,7 @@ import type {
   DocumentRead,
   Rep,
   RepDocument,
+  DeletedRepEquipment,
   RepEquipment,
   MyRepProfile,
   RevealSin,
@@ -28,6 +29,7 @@ export const repKeys = {
   equipment: (id: string) => ['reps', 'one', id, 'equipment'] as const,
   documents: (id: string) => ['reps', 'one', id, 'documents'] as const,
   deletedDocuments: (id: string) => ['reps', 'one', id, 'documents', 'deleted'] as const,
+  deletedEquipment: (id: string) => ['reps', 'one', id, 'equipment', 'deleted'] as const,
   dataAccuracy: (id: string) => ['reps', 'one', id, 'data-accuracy'] as const,
 };
 
@@ -342,5 +344,48 @@ export function useRestoreRepDocument(repId: string) {
     mutationFn: (docId: string) =>
       unwrap<RepDocument>(api.POST('/v1/reps/{id}/documents/{docId}/restore', { params: { path: { id: repId, docId } } })),
     onSuccess: () => qc.invalidateQueries({ queryKey: repKeys.documents(repId) }),
+  });
+}
+
+// ── Asset files + Recently deleted (2026-12-27) ──────────────────────────────────────────────────
+
+/** A short-lived signed URL for an asset's photo / PDF: HR through the asset, the rep through their own view. */
+export function useEquipmentFileUrl(self: boolean) {
+  return useMutation({
+    mutationFn: (equipmentId: string) =>
+      self
+        ? unwrap<{ url: string }>(
+            api.GET('/v1/account/rep-profile/equipment/{equipmentId}/file-url', { params: { path: { equipmentId } } }),
+          )
+        : unwrap<{ url: string }>(api.GET('/v1/equipment/{id}/file-url', { params: { path: { id: equipmentId } } })),
+  });
+}
+
+/** Move an asset to Recently deleted (hrm:delete). */
+export function useDeleteEquipment(repId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap<{ success: boolean; purge_on: string }>(api.DELETE('/v1/equipment/{id}', { params: { path: { id } } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: repKeys.equipment(repId) }),
+  });
+}
+
+/** The rep's Recently deleted assets (hrm:delete). */
+export function useDeletedEquipment(repId: string, enabled = true) {
+  return useQuery({
+    queryKey: repKeys.deletedEquipment(repId),
+    queryFn: () =>
+      unwrap<DeletedRepEquipment[]>(api.GET('/v1/reps/{id}/equipment/deleted', { params: { path: { id: repId } } })),
+    enabled: enabled && !!repId,
+  });
+}
+
+/** Bring an asset back from Recently deleted (hrm:delete; 409 after 30 days). */
+export function useRestoreEquipment(repId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => unwrap<RepEquipment>(api.POST('/v1/equipment/{id}/restore', { params: { path: { id } } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: repKeys.equipment(repId) }),
   });
 }

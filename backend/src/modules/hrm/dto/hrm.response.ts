@@ -339,6 +339,18 @@ export class RepEquipmentResponse {
 
   @ApiProperty({ enum: EquipmentStatus })
   status!: EquipmentStatus;
+
+  @ApiProperty({ description: 'Whether a photo or PDF is attached (opened through the file-url endpoint).' })
+  has_file!: boolean;
+}
+
+/** A recently deleted asset (2026-12-27), restorable for 30 days. */
+export class DeletedRepEquipmentResponse extends RepEquipmentResponse {
+  @ApiProperty({ type: String, nullable: true, description: 'Who deleted it.' })
+  deleted_by_name!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', description: 'When the daily purge removes it for good (30 days).' })
+  purge_on!: string;
 }
 
 /** A rep birthday in the coming days (2026-11-16). Month/day only: the birth year and age are never sent. */

@@ -62,6 +62,7 @@ import {
 import { CreateRepEquipmentDto } from './dto/rep-equipment.dto';
 import {
   DeletedRepDocumentResponse,
+  DeletedRepEquipmentResponse,
   DataAccuracyResponse,
   DocumentReadResponse,
   RemovedRepDocumentResponse,
@@ -448,8 +449,19 @@ export class RepsController {
   assignEquipment(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CreateRepEquipmentDto,
-    @CurrentUser('id') actorId: string,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.equipment.assign(id, dto, actorId);
+    return this.equipment.assign(id, dto, user);
+  }
+
+  @Get(':id/equipment/deleted')
+  @RequirePermission('hrm', 'delete')
+  @ApiOperation({
+    summary: "A rep's recently deleted assets",
+    description: 'Requires hrm:delete. Assets that can still be restored, with who deleted them and when they go for good.',
+  })
+  @ApiOkResponse({ type: DeletedRepEquipmentResponse, isArray: true })
+  listDeletedEquipment(@Param('id', ParseUUIDPipe) id: string) {
+    return this.equipment.listDeleted(id);
   }
 }

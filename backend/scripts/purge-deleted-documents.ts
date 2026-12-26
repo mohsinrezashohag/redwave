@@ -20,13 +20,16 @@ async function main(): Promise<void> {
     const now = new Date();
     if (!write) {
       const due = await purge.countDue(now);
-      console.log(`DRY RUN: ${due} deleted document(s) are past 30 days and would be removed for good.`);
-      if (due > 0) console.log('Re-run with PURGE_CONFIRM=yes to remove them.');
+      const dueAssets = await purge.countDueEquipment(now);
+      console.log(`DRY RUN: ${due} deleted document(s) and ${dueAssets} deleted asset(s) are past 30 days and would be removed for good.`);
+      if (due + dueAssets > 0) console.log('Re-run with PURGE_CONFIRM=yes to remove them.');
       return;
     }
     const r = await purge.purgeExpired(now);
     console.log(`Removed ${r.purged} document(s) for good. ${r.failed} kept because storage refused (retried next run).`);
-    if (r.failed > 0) process.exitCode = 1;
+    const e = await purge.purgeExpiredEquipment(now);
+    console.log(`Removed ${e.purged} asset(s) for good. ${e.failed} kept because storage refused (retried next run).`);
+    if (r.failed + e.failed > 0) process.exitCode = 1;
   } finally {
     await app.close();
   }

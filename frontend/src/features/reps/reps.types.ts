@@ -19,6 +19,7 @@ export type RevealSin = components['schemas']['RevealSinResponse'];
 export type MyRepProfile = components['schemas']['MyRepProfileResponse'];
 
 export type RepEquipment = components['schemas']['RepEquipmentResponse'];
+export type DeletedRepEquipment = components['schemas']['DeletedRepEquipmentResponse'];
 export type EquipmentStatus = RepEquipment['status'];
 export type CreateEquipmentBody = components['schemas']['CreateRepEquipmentDto'];
 export type UpdateEquipmentBody = components['schemas']['UpdateRepEquipmentDto'];
