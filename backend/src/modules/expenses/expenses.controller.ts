@@ -13,12 +13,15 @@ import {
   Patch,
   Post,
   Query,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
 import { ApiErrorResponses } from '../../common/errors/api-error-responses.decorator';
@@ -34,7 +37,8 @@ import { ReviewDto } from './dto/review.dto';
 import { BulkReviewDto } from './dto/bulk-review.dto';
 import { ListExpenseItemsQuery } from './dto/list-items.query';
 import { CreateFieldConfigDto, UpdateFieldConfigDto } from './dto/field-config.dto';
-import { CreateExportDto } from './dto/export.dto';
+import { CreateExportDto, ExpenseFileExportDto } from './dto/export.dto';
+import { ExpenseWorkbookService, RenderedExpenseFile } from './expense-workbook.service';
 import {
   BulkReviewResultResponse,
   ExpenseExportResponse,
@@ -209,12 +213,51 @@ export class ExpenseFieldConfigsController {
   }
 }
 
+/** Stream a rendered file as a download attachment. */
+function sendFile(res: Response, file: RenderedExpenseFile): void {
+  res.setHeader('Content-Type', file.contentType);
+  res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+  res.setHeader('Content-Length', String(file.bytes.length));
+  res.end(file.bytes);
+}
+
 @ApiTags('Expenses')
 @ApiBearerAuth()
 @ApiErrorResponses()
 @Controller('expense-exports')
 export class ExpenseExportsController {
-  constructor(private readonly exports: ExpenseExportService) {}
+  constructor(
+    private readonly exports: ExpenseExportService,
+    private readonly files: ExpenseWorkbookService,
+  ) {}
+
+  @Post('workbook')
+  @RequirePermission('expenses', 'export')
+  @ApiOperation({
+    summary: 'Download the weekly mileage sheet (Excel)',
+    description:
+      'Requires expenses:export. Trips (one row per person per day: from/to, claim km, mileage, lunch, dinner, gas, ' +
+      'hotel, other, status, notes, receipt numbers) + Week Summary, over the caller-scoped, filtered items. ' +
+      'Personal items are excluded. Recorded in expense_exports.',
+  })
+  @ApiProduces('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  async workbook(@Body() dto: ExpenseFileExportDto, @CurrentUser() user: AuthUser, @Res() res: Response) {
+    sendFile(res, await this.files.workbook(dto, user));
+  }
+
+  @Post('receipts')
+  @RequirePermission('expenses', 'export')
+  @ApiOperation({
+    summary: 'Download the receipts for a selection (one PDF)',
+    description:
+      'Requires expenses:export. Every receipt in the caller-scoped, filtered items, one per page, captioned with ' +
+      'the same R-numbers as the weekly sheet. 422 above 300 receipts; 503 when storage is not configured. ' +
+      'Audited as a download.',
+  })
+  @ApiProduces('application/pdf')
+  async receipts(@Body() dto: ExpenseFileExportDto, @CurrentUser() user: AuthUser, @Res() res: Response) {
+    sendFile(res, await this.files.receipts(dto, user));
+  }
 
   @Get()
   @RequirePermission('expenses', 'view')

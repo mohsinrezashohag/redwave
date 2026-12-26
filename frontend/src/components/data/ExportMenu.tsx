@@ -8,7 +8,7 @@
 import { useState } from 'react';
 import { FileSpreadsheet, FileText, Printer } from 'lucide-react';
 import { SplitButton } from '../ui/SplitButton';
-import { useToast } from '../ui';
+import { useToast, type MenuEntry } from '../ui';
 import { useApiErrorToast } from '../../lib/api/apiError';
 import { exportRows, type ExportColumn, type ExportFormat } from '../../lib/export/exportRows';
 
@@ -22,9 +22,13 @@ export interface ExportMenuProps<Row> {
   getRows: (format: ExportFormat) => Promise<Row[]> | Row[];
   title?: string;
   label?: string;
+  /** Extra downloads offered in the same menu (e.g. server-built files), shown above Print. */
+  extraItems?: MenuEntry[];
+  /** True while one of the extra items is working, so the button reads "Exporting…". */
+  extraBusy?: boolean;
 }
 
-export function ExportMenu<Row>({ filename, columns, getRows, title, label = 'Export' }: ExportMenuProps<Row>) {
+export function ExportMenu<Row>({ filename, columns, getRows, title, label = 'Export', extraItems = [], extraBusy = false }: ExportMenuProps<Row>) {
   const { toast } = useToast();
   const onError = useApiErrorToast('Export failed. Please try again.');
   const [busy, setBusy] = useState(false);
@@ -48,12 +52,13 @@ export function ExportMenu<Row>({ filename, columns, getRows, title, label = 'Ex
 
   return (
     <SplitButton
-      label={busy ? 'Exporting…' : label}
+      label={busy || extraBusy ? 'Exporting…' : label}
       onClick={() => void run('csv')}
       items={[
         { label: 'Export CSV', icon: <FileText size={16} />, onSelect: () => void run('csv') },
         { label: 'Export Excel (.xlsx)', icon: <FileSpreadsheet size={16} />, onSelect: () => void run('xlsx') },
         { label: 'Export PDF', icon: <FileText size={16} />, onSelect: () => void run('pdf') },
+        ...(extraItems.length ? (['separator', ...extraItems] as MenuEntry[]) : []),
         'separator',
         { label: 'Print', icon: <Printer size={16} />, onSelect: () => window.print() },
       ]}
