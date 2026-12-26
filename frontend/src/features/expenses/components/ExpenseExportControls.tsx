@@ -1,13 +1,16 @@
 /**
- * ExpenseExportControls — flexible grouping + file export (FE-6). A grouping Select (None/Daily/Weekly/
- * Monthly; the from/to filter supplies a custom range) drives both the on-screen GroupedSummary (in the
- * page) and what the Batch-1 ExportMenu writes: per-ITEM rows when ungrouped, or grouped buckets (period ·
- * count · total) when a mode is chosen. Both PDF + Excel + CSV. Rows respect the active filters (fetched
- * across all pages). Money stays an exact-decimal string (#1). Tokens only.
+ * ExpenseExportControls — grouping + file export (FE-6). A grouping Select (None/Category/Daily/Weekly/
+ * Monthly; the from/to filter supplies a custom range) drives the on-screen GroupedSummary (in the page).
+ *
+ * Export, ungrouped (2026-12-27): CSV / Excel / PDF are THE EXPENSE SHEET, built by the server
+ * (`POST /v1/expense-exports/workbook` with `format`): trips, expenses and the week summary, each receipt a
+ * link into the app. Plus the Receipts PDF and Print. A caller without `expenses:export` keeps the browser-built
+ * item list. Grouped: the grouped buckets (period · count · total), built in the browser.
+ * Rows respect the active filters. Money stays an exact-decimal string (#1). Tokens only.
  */
 import { useState } from 'react';
-import { FileSpreadsheet, Receipt } from 'lucide-react';
-import { Select, useToast, type MenuEntry } from '../../../components/ui';
+import { FileSpreadsheet, FileText, Printer, Receipt } from 'lucide-react';
+import { Select, SplitButton, useToast, type MenuEntry } from '../../../components/ui';
 import { downloadFile } from '../../../lib/api/downloadFile';
 import { useApiErrorToast } from '../../../lib/api/apiError';
 import { ExportMenu } from '../../../components/data/ExportMenu';
@@ -72,44 +75,53 @@ export function ExpenseExportControls({ filters, groupMode, onGroupChange, confi
   const period = { from: filters.from, to: filters.to };
   const generatedOn = todayIso();
 
-  // Server-built files (the weekly mileage sheet + one receipts PDF). Same filters, scoped on the server; the
-  // workbook's Receipts column uses the PDF's R-numbers. — 2026-12-26
-  const serverDownload = async (kind: 'workbook' | 'receipts') => {
+  // Server-built files: the expense sheet (Excel / CSV / PDF) and one receipts PDF. Same filters, scoped on
+  // the server. The file is named by the app convention: the chosen dates, else just "expense-sheet".
+  type ServerFile = 'xlsx' | 'csv' | 'pdf' | 'receipts';
+  const serverDownload = async (kind: ServerFile) => {
     if (serverBusy) return;
     setServerBusy(true);
     if (kind === 'receipts') toast({ title: 'Collecting receipts…', description: 'A long date range can take a minute.', tone: 'info' });
     try {
-      const source = kind === 'workbook' ? 'expenses-weekly' : 'expense-receipts';
-      await downloadFile(`/v1/expense-exports/${kind}`, {
+      const isReceipts = kind === 'receipts';
+      const source = isReceipts ? 'expense-receipts' : 'expense-sheet';
+      await downloadFile(`/v1/expense-exports/${isReceipts ? 'receipts' : 'workbook'}`, {
         method: 'POST',
-        body: filters,
-        filename: `${exportFilename({ source, period, generatedOn })}.${kind === 'workbook' ? 'xlsx' : 'pdf'}`,
+        body: isReceipts ? filters : { ...filters, format: kind },
+        filename: `${exportFilename({ source, period, generatedOn })}.${isReceipts ? 'pdf' : kind}`,
       });
-      toast({ title: kind === 'workbook' ? 'Weekly sheet downloaded' : 'Receipts downloaded', tone: 'success' });
+      toast({ title: isReceipts ? 'Receipts downloaded' : 'Expense sheet downloaded', tone: 'success' });
     } catch (err) {
       onError(err);
     } finally {
       setServerBusy(false);
     }
   };
-  const serverItems: MenuEntry[] = canExport
-    ? [
-        { label: 'Weekly expense sheet (Excel)', icon: <FileSpreadsheet size={16} />, onSelect: () => void serverDownload('workbook') },
-        { label: 'Receipts (PDF)', icon: <Receipt size={16} />, onSelect: () => void serverDownload('receipts') },
-      ]
-    : [];
+  const receiptsItem: MenuEntry = { label: 'Receipts (PDF)', icon: <Receipt size={16} />, onSelect: () => void serverDownload('receipts') };
 
   return (
     <div className={styles.exportControls}>
       <Select aria-label="Grouping" options={GROUP_OPTIONS} value={groupMode} onValueChange={(v) => onGroupChange(v as GroupMode)} />
-      {groupMode === 'none' ? (
+      {groupMode === 'none' && canExport ? (
+        <SplitButton
+          label={serverBusy ? 'Exporting…' : 'Export'}
+          onClick={() => void serverDownload('xlsx')}
+          items={[
+            { label: 'Export Excel (.xlsx)', icon: <FileSpreadsheet size={16} />, onSelect: () => void serverDownload('xlsx') },
+            { label: 'Export CSV', icon: <FileText size={16} />, onSelect: () => void serverDownload('csv') },
+            { label: 'Export PDF', icon: <FileText size={16} />, onSelect: () => void serverDownload('pdf') },
+            'separator',
+            receiptsItem,
+            'separator',
+            { label: 'Print', icon: <Printer size={16} />, onSelect: () => window.print() },
+          ]}
+        />
+      ) : groupMode === 'none' ? (
         <ExportMenu<ExpenseItem>
           filename={exportFilename({ source: 'expenses', period, generatedOn })}
           title="Expenses"
           columns={itemColumns}
           getRows={() => fetchAllExpenseItems(filters)}
-          extraItems={serverItems}
-          extraBusy={serverBusy}
         />
       ) : (
         <ExportMenu<ExpenseGroup>
@@ -117,7 +129,7 @@ export function ExpenseExportControls({ filters, groupMode, onGroupChange, confi
           title={`Expenses (${groupMode})`}
           columns={groupColumns}
           getRows={async () => groupItems(await fetchAllExpenseItems(filters), groupMode, configs)}
-          extraItems={serverItems}
+          extraItems={canExport ? [receiptsItem] : []}
           extraBusy={serverBusy}
         />
       )}

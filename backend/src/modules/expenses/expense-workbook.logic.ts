@@ -56,7 +56,7 @@ export interface WorkbookItem {
   note: string | null;
 }
 
-interface RowBase {
+export interface RowBase {
   itemId: string;
   weekStart: string;
   date: string;
@@ -67,6 +67,8 @@ interface RowBase {
   notes: string;
   /** Receipt number (R1...) when the item has a receipt, else null. */
   receipt: string | null;
+  receiptStatus: 'Attached' | 'Missing' | 'Not required';
+  description: string;
 }
 
 export interface TripRow extends RowBase {
@@ -79,10 +81,11 @@ export interface TripRow extends RowBase {
 
 export interface ExpenseRow extends RowBase {
   category: string;
-  description: string;
   amount: string;
-  receiptStatus: 'Attached' | 'Missing' | 'Not required';
 }
+
+/** One line of the single-table (CSV) sheet: trips and expenses together, in the shared order. */
+export type SheetLine = { kind: 'trip'; row: TripRow } | { kind: 'expense'; row: ExpenseRow };
 
 export interface SummaryRow {
   agentId: string;
@@ -107,8 +110,12 @@ export interface WorkbookSheets {
   trips: TripRow[];
   expenses: ExpenseRow[];
   summary: SummaryBlock[];
+  /** Trips and expenses together, in the shared order (the CSV is one table). */
+  lines: SheetLine[];
   tripTotals: { claimKm: string; mileage: string };
   expenseTotal: string;
+  /** Mileage + every other converted amount. */
+  grandTotal: string;
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -201,6 +208,7 @@ function unconvertedNote(item: WorkbookItem): string {
 }
 
 function rowBase(item: WorkbookItem, receipt: string | null, extraNote?: string): RowBase {
+  const label = categoryCell(item);
   return {
     itemId: item.id,
     weekStart: mondayOf(item.expenseDate),
@@ -211,6 +219,8 @@ function rowBase(item: WorkbookItem, receipt: string | null, extraNote?: string)
     status: statusLabel(item.status),
     notes: [extraNote, item.note].filter(Boolean).join('; '),
     receipt,
+    receiptStatus: item.hasReceipt ? 'Attached' : item.receiptRequired ? 'Missing' : 'Not required',
+    description: item.description.trim() || label,
   };
 }
 
@@ -220,6 +230,7 @@ export function buildWorkbook(items: WorkbookItem[]): WorkbookSheets {
   const receipts = receiptNumbers(ordered);
   const trips: TripRow[] = [];
   const expenses: ExpenseRow[] = [];
+  const lines: SheetLine[] = [];
   let claimKm = ZERO;
   let mileage = ZERO;
   let expenseTotal = ZERO;
@@ -230,33 +241,37 @@ export function buildWorkbook(items: WorkbookItem[]): WorkbookSheets {
       const { stops } = item.km;
       claimKm = claimKm.plus(item.km.billableKm);
       mileage = mileage.plus(item.km.computedAmount);
-      trips.push({
+      const trip: TripRow = {
         ...rowBase(item, receipt),
         from: stops[0]?.address ?? '',
         to: stops.slice(1).map((s) => s.address).join(' → '),
         tripType: isManual(stops) ? 'As written' : item.km.tripType === 'round' ? 'Round' : 'Single',
         claimKm: item.km.billableKm,
         mileage: item.km.computedAmount,
-      });
+      };
+      trips.push(trip);
+      lines.push({ kind: 'trip', row: trip });
       continue;
     }
     const converted = item.amountCad != null;
     if (converted) expenseTotal = expenseTotal.plus(item.amountCad!);
-    expenses.push({
+    const expense: ExpenseRow = {
       ...rowBase(item, receipt, converted ? undefined : unconvertedNote(item)),
       category: categoryCell(item),
-      description: item.description.trim() || categoryCell(item),
       amount: converted ? new Decimal(item.amountCad!).toFixed(2) : '0.00',
-      receiptStatus: item.hasReceipt ? 'Attached' : item.receiptRequired ? 'Missing' : 'Not required',
-    });
+    };
+    expenses.push(expense);
+    lines.push({ kind: 'expense', row: expense });
   }
 
   return {
     trips,
     expenses,
+    lines,
     summary: buildWeekSummary(ordered),
     tripTotals: { claimKm: fix(claimKm), mileage: fix(mileage) },
     expenseTotal: fix(expenseTotal),
+    grandTotal: fix(mileage.plus(expenseTotal)),
   };
 }
 
@@ -331,4 +346,61 @@ export function buildWeekSummary(items: WorkbookItem[]): SummaryBlock[] {
       );
       return { weekStart: b.weekStart, client: b.client, rows: people.map(toRow), total: toRow(sum) };
     });
+}
+
+// ── CSV (one table) ──────────────────────────────────────────────────────────────
+
+export const CSV_HEADERS = [
+  'Week Start',
+  'Date',
+  'Agent ID',
+  'Agent Name',
+  'Client',
+  'Type',
+  'Description',
+  'From',
+  'To / Area',
+  'Trip Type',
+  'Claim KM',
+  'Amount $',
+  'Receipt',
+  'Receipt Status',
+  'Status',
+  'Manager Notes',
+];
+
+function csvCell(v: string): string {
+  return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+}
+
+/**
+ * The sheet as ONE CSV table: a row per trip or expense, in the shared order, then a TOTAL row. A trip's
+ * Amount is its mileage; an expense's Claim KM is 0.00 (empty numbers read 0, never blank). `receiptCell`
+ * turns a row's receipt into the cell text (the in-app link, or just the number). Starts with a BOM so Excel
+ * reads the accents right.
+ */
+export function buildSheetCsv(sheets: WorkbookSheets, receiptCell: (row: RowBase) => string): string {
+  const lines = sheets.lines.map(({ kind, row }) => {
+    const trip = kind === 'trip' ? (row as TripRow) : null;
+    return [
+      row.weekStart,
+      row.date,
+      row.agentId,
+      row.agentName,
+      row.client,
+      trip ? 'Mileage' : (row as ExpenseRow).category,
+      row.description,
+      trip?.from ?? '',
+      trip?.to ?? '',
+      trip?.tripType ?? '',
+      trip ? trip.claimKm : '0.00',
+      trip ? trip.mileage : (row as ExpenseRow).amount,
+      receiptCell(row),
+      row.receiptStatus,
+      row.status,
+      row.notes,
+    ];
+  });
+  const total = ['', '', '', '', '', '', '', '', '', 'TOTAL', sheets.tripTotals.claimKm, sheets.grandTotal, '', '', '', ''];
+  return '\uFEFF' + [CSV_HEADERS, ...lines, total].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }

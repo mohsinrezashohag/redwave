@@ -1,5 +1,6 @@
 import {
   WorkbookItem,
+  buildSheetCsv,
   buildWorkbook,
   buildWeekSummary,
   categoryCell,
@@ -119,6 +120,19 @@ describe('expense workbook — Expenses', () => {
     ]);
     expect(expenses[0]).toMatchObject({ amount: '0.00', notes: 'USD 120.00, not converted to CAD yet; Add the folio' });
     expect(expenseTotal).toBe('0.00');
+  });
+});
+
+describe('expense workbook — CSV', () => {
+  it('puts trips and expenses in one table, 0.00 for empty numbers, and a TOTAL row', () => {
+    const csv = buildSheetCsv(buildWorkbook(sampleWeek()), (r) => (r.receipt ? `https://app/x/${r.receipt}` : ''));
+    expect(csv.startsWith('\uFEFF')).toBe(true);
+    const lines = csv.slice(1).trim().split('\r\n');
+    expect(lines).toHaveLength(1 + 18 + 1);
+    expect(lines[0]).toBe('Week Start,Date,Agent ID,Agent Name,Client,Type,Description,From,To / Area,Trip Type,Claim KM,Amount $,Receipt,Receipt Status,Status,Manager Notes');
+    expect(lines[1]).toBe('2026-12-14,2026-12-15,Redwave33,Muhammad Mustansar Javed,RF,Mileage,Kilometres,"100 Innovation Dr, Winnipeg",Souris,Single,286.64,128.99,,Missing,Approved,');
+    expect(lines[2]).toContain(',Lunch,Lunch,,,,0.00,15.00,https://app/x/R1,Attached,Approved,');
+    expect(lines[19]).toBe(',,,,,,,,,TOTAL,712.12,590.44,,,,');
   });
 });
 

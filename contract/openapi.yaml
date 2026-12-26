@@ -5468,10 +5468,11 @@ paths:
       tags: *a194
   /v1/expense-exports/workbook:
     post:
-      description: "Requires expenses:export. Trips (one row per person per day:
-        from/to, claim km, mileage, lunch, dinner, gas, hotel, other, status,
-        notes, receipt numbers) + Week Summary, over the caller-scoped, filtered
-        items. Personal items are excluded. Recorded in expense_exports."
+      description: "Requires expenses:export. Over the caller-scoped, filtered items
+        (personal items excluded): Trips (one row per km claim), Expenses (one
+        row per other item, meals as Lunch / Dinner) and Week Summary. Each
+        receipt links to the expense in the app. Excel has the three sheets; CSV
+        is one table; PDF has the three sections. Recorded in expense_exports."
       operationId: ExpenseExportsController_workbook_v1
       parameters: []
       requestBody:
@@ -5479,7 +5480,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ExpenseFileExportDto"
+              $ref: "#/components/schemas/ExpenseSheetExportDto"
       responses:
         "201":
           description: ""
@@ -5521,14 +5522,14 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
       security: &a201
         - bearer: []
-      summary: Download the weekly mileage sheet (Excel)
+      summary: Download the expense sheet (Excel, CSV or PDF)
       tags: &a202
         - Expenses
   /v1/expense-exports/receipts:
     post:
       description: Requires expenses:export. Every receipt in the caller-scoped,
         filtered items, one per page, captioned with the same R-numbers as the
-        weekly sheet. 422 above 300 receipts; 503 when storage is not
+        expense sheet. 422 above 300 receipts; 503 when storage is not
         configured. Audited as a download.
       operationId: ExpenseExportsController_receipts_v1
       parameters: []
@@ -14305,17 +14306,48 @@ components:
           example: "30.00"
           nullable: true
           description: A decimal string, or null to clear the cap.
-    ExpenseFileExportDto:
+    ExpenseSheetExportDto:
       type: object
       properties:
         status:
           type: string
-          enum:
+          enum: &a402
             - draft
             - submitted
             - approved
             - rejected
             - sent_back
+        category:
+          type: string
+          example: meals
+        rep_id:
+          type: string
+        client_id:
+          type: string
+        pay_period_id:
+          type: string
+        from:
+          type: string
+          example: 2026-12-14
+        to:
+          type: string
+          example: 2026-12-20
+        search:
+          type: string
+          description: Search the description.
+        format:
+          type: string
+          enum:
+            - xlsx
+            - csv
+            - pdf
+          default: xlsx
+    ExpenseFileExportDto:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: *a402
         category:
           type: string
           example: meals
@@ -14356,6 +14388,7 @@ components:
           enum:
             - pdf
             - excel
+            - csv
         file_url:
           type: string
         generated_at:
@@ -14378,6 +14411,7 @@ components:
           enum:
             - pdf
             - excel
+            - csv
           example: excel
         client_id:
           type: string
@@ -14562,7 +14596,7 @@ components:
           type: string
         kind:
           type: string
-          enum: &a402
+          enum: &a403
             - period
             - range
         display_label:
@@ -14622,7 +14656,7 @@ components:
           format: date-time
         status:
           type: string
-          enum: &a403
+          enum: &a404
             - draft
             - finalized
             - exported
@@ -14762,7 +14796,7 @@ components:
           type: string
         kind:
           type: string
-          enum: *a402
+          enum: *a403
         display_label:
           type: string
           example: "Pay period #6"
@@ -14820,7 +14854,7 @@ components:
           format: date-time
         status:
           type: string
-          enum: *a403
+          enum: *a404
         executed_by:
           type: string
         created_at:
@@ -16923,14 +16957,14 @@ components:
           type: string
         source_type:
           type: string
-          enum: &a404
+          enum: &a405
             - client_report
             - master_migration
             - balance_migration
             - sales_entry
         import_type:
           type: string
-          enum: &a405
+          enum: &a406
             - reps
             - clients
             - products
@@ -16950,7 +16984,7 @@ components:
           nullable: true
         status:
           type: string
-          enum: &a406
+          enum: &a407
             - staged
             - committed
             - failed
@@ -16971,13 +17005,13 @@ components:
           description: Decimal string — operator-provided source total.
         error_summary:
           type: object
-          additionalProperties: &a407
+          additionalProperties: &a408
             type: number
           nullable: true
           description: Counts by classification (matched/unmatched/...).
         applied_mapping:
           type: object
-          additionalProperties: &a408
+          additionalProperties: &a409
             type: string
           nullable: true
           description: "The `{ systemField: sourceColumn }` mapping actually applied to
@@ -17294,10 +17328,10 @@ components:
           type: string
         source_type:
           type: string
-          enum: *a404
+          enum: *a405
         import_type:
           type: string
-          enum: *a405
+          enum: *a406
         client_id:
           type: string
           nullable: true
@@ -17306,7 +17340,7 @@ components:
           nullable: true
         status:
           type: string
-          enum: *a406
+          enum: *a407
         total_rows:
           type: number
           example: 3
@@ -17323,12 +17357,12 @@ components:
           description: Decimal string — operator-provided source total.
         error_summary:
           type: object
-          additionalProperties: *a407
+          additionalProperties: *a408
           nullable: true
           description: Counts by classification (matched/unmatched/...).
         applied_mapping:
           type: object
-          additionalProperties: *a408
+          additionalProperties: *a409
           nullable: true
           description: "The `{ systemField: sourceColumn }` mapping actually applied to
             this batch."
@@ -17376,10 +17410,10 @@ components:
           type: string
         source_type:
           type: string
-          enum: *a404
+          enum: *a405
         import_type:
           type: string
-          enum: *a405
+          enum: *a406
         client_id:
           type: string
           nullable: true
@@ -17388,7 +17422,7 @@ components:
           nullable: true
         status:
           type: string
-          enum: *a406
+          enum: *a407
         total_rows:
           type: number
           example: 3
@@ -17405,12 +17439,12 @@ components:
           description: Decimal string — operator-provided source total.
         error_summary:
           type: object
-          additionalProperties: *a407
+          additionalProperties: *a408
           nullable: true
           description: Counts by classification (matched/unmatched/...).
         applied_mapping:
           type: object
-          additionalProperties: *a408
+          additionalProperties: *a409
           nullable: true
           description: "The `{ systemField: sourceColumn }` mapping actually applied to
             this batch."
@@ -18549,14 +18583,14 @@ components:
           type: string
         report_type:
           type: string
-          enum: &a409
+          enum: &a410
             - business_summary
             - leaderboard
             - payrun_summary
             - expense_summary
         format:
           type: string
-          enum: &a410
+          enum: &a411
             - csv
             - excel
             - pdf
@@ -18582,11 +18616,11 @@ components:
       properties:
         report_type:
           type: string
-          enum: *a409
+          enum: *a410
           description: Which report was generated.
         format:
           type: string
-          enum: *a410
+          enum: *a411
         filename:
           type: string
           maxLength: 200
