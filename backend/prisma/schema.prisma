@@ -957,6 +957,12 @@ model Sale {
   postal_code         String
   /// Customer contact phone, optional (App Review Feedback 2026-11-28). Free text, kept as written.
   customer_phone      String?
+  /// The customer's GPS location, optional and typed as given (team request 2026-12-27). Free text, so a
+  /// sale made over the phone can carry whatever the customer shares (coordinates, a map link). No logic.
+  gps_location        String?
+  /// The partner's PC ID / order number (2026-12-27). Required when a sale is entered by hand (app rule);
+  /// null on older and imported sales. Reference only.
+  pc_id               String?
   /// What an import could not use and left empty (2026-11-30): one standard-format message each. Empty =
   /// nothing missing, or someone checked and dismissed it.
   import_warnings     String[]   @default([])

@@ -1,3 +1,5 @@
+import { CustomerContactInterceptor } from './customer-contact.interceptor';
+import { ExportLayoutService } from '../../common/export/export-layout.service';
 /**
  * SalesController — /v1/sales. — arch §6.5
  * Every route declares its (sales, action) permission; the global guard enforces it, and the
@@ -15,6 +17,7 @@ import {
   Patch,
   Post,
   Query,
+  UseInterceptors,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -59,8 +62,12 @@ import {
 @ApiBearerAuth()
 @ApiErrorResponses()
 @Controller('sales')
+@UseInterceptors(CustomerContactInterceptor)
 export class SalesController {
-  constructor(private readonly sales: SalesService) {}
+  constructor(
+    private readonly sales: SalesService,
+    private readonly layouts: ExportLayoutService,
+  ) {}
 
   @Post()
   @RequirePermission('sales', 'create')
@@ -111,8 +118,11 @@ export class SalesController {
       '(company-wide). Scoped like the list. More than 5000 matching sales → 422 (narrow the filters).',
   })
   @ApiCreatedResponse({ type: SaleExportResultResponse })
-  exportSales(@Body() dto: ExportSalesDto, @CurrentUser() user: AuthUser) {
-    return this.sales.exportSales(dto, user);
+  async exportSales(@Body() dto: ExportSalesDto, @CurrentUser() user: AuthUser) {
+    // The columns come from the Sales export layout in use (Administration → Export layouts), else the
+    // default. The browser builds the file in that order under those headings.
+    const [result, layout] = await Promise.all([this.sales.exportSales(dto, user), this.layouts.resolve('sales')]);
+    return { ...result, columns: layout.columns };
   }
 
   @Get('exports/summary')
@@ -283,6 +293,7 @@ export class SalesController {
 @ApiBearerAuth()
 @ApiErrorResponses()
 @Controller('sale-edit-requests')
+@UseInterceptors(CustomerContactInterceptor)
 export class SaleEditRequestsController {
   constructor(private readonly sales: SalesService) {}
 

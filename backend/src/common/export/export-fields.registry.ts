@@ -108,14 +108,18 @@ const STATEMENT: ReportDefinition = {
 const SALES: ReportDefinition = {
   label: 'Sales export',
   hasFormulaStrip: false,
+  // One field per column of the sales export the browser builds (SalesListPage), in its default order. The
+  // keys are what a saved layout names; the browser maps each to its column. Address and phone are here
+  // so a layout can move them to the front (team request 2026-12-27).
   fields: [
     { key: 'sale_code', label: 'Sale ID', required: true },
     { key: 'sale_date', label: 'Sale date', required: true },
+    { key: 'pc_id', label: 'PC ID' },
     { key: 'rep_external_code', label: 'Agent ID' },
     { key: 'rep_name', label: 'Agent Name' },
     { key: 'customer_name', label: 'Customer' },
-    { key: 'channel', label: 'Channel' },
-    { key: 'client_name', label: 'Client' },
+    { key: 'client_code', label: 'Client' },
+    { key: 'client_name', label: 'Client name' },
     { key: 'product_name', label: 'Product' },
     { key: 'has_internet', label: 'Internet' },
     { key: 'has_tv', label: 'TV' },
@@ -125,9 +129,20 @@ const SALES: ReportDefinition = {
     { key: 'hp_rate', label: 'HP rate', money: true },
     { key: 'other_total', label: 'Other', money: true },
     { key: 'total', label: 'Total', money: true },
+    { key: 'incentive', label: 'Incentive', money: true },
+    { key: 'rate_basis', label: 'Rate basis' },
     { key: 'sale_type', label: 'Sale type' },
     { key: 'is_greenfield', label: 'Greenfield' },
     { key: 'status', label: 'Status' },
+    { key: 'pay_period', label: 'Pay period' },
+    { key: 'validated_on', label: 'Validated on' },
+    { key: 'mpu_id', label: 'MPU ID' },
+    { key: 'street', label: 'Street' },
+    { key: 'city', label: 'City' },
+    { key: 'province', label: 'Province' },
+    { key: 'postal_code', label: 'Postal code' },
+    { key: 'customer_phone', label: 'Phone' },
+    { key: 'gps', label: 'GPS location' },
   ],
 };
 

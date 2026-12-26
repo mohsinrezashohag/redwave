@@ -3289,3 +3289,65 @@ on the import home (Used for, Client, Columns, Imports, Rename / Delete), "Repla
 <name>" on a batch staged with a mapping, the query key now includes the source, and `mappings.logic` offers a
 mapping only for import types whose template has all its fields (a mapping that fits none is offered for all
 types of its source, never hidden). Tests: `import-mappings.spec.ts` (9), `mappings.logic.test.ts` (3).
+
+## The sales export follows its layout (2026-12-27)
+
+**Report (team):** in Export layouts the Sales export had no address column to move to the front, and moving
+columns changed nothing in the file. **Cause:** the sales export is built in the browser from a hard-coded column
+list and never read a layout; the Sales registry also listed only 19 of the file's 29 columns (no address, phone,
+MPU ID, pay period...), and a `channel` field the file no longer has. **Fix (no migration):** the registry lists
+every column of the file under a stable key (`street`, `city`, `province`, `postal_code`, `customer_phone`...);
+`sales` is now an applied report; `POST /v1/sales/exports` returns `columns` (the layout in use, else the default)
+with the rows; each page column carries its key and `applySaleExportLayout` picks, orders and renames them
+(unknown fields skipped, never an empty file). `ExportMenu.getRows` may now return `{ rows, columns }`. A stored
+Sales layout naming the old `channel` field no longer validates, so the export falls back to the default until it
+is re-saved. Tests: registry (address offered, sales applied), `saleExportLayout.test.ts`.
+
+## Rep assets, required rep contact, GPS on sales (2026-12-27)
+
+**Team requests (Shadman):** assets (iPad IMEI, ID card, car magnet) in profile management; rep phone and email
+mandatory; GPS optional on sales. ("PC ID for sales, mandatory" is on hold until the team says what a PC ID is.)
+**Assets (no migration):** the rep Equipment tab is renamed Assets and offers iPad, ID card and Car magnet first;
+the identifier is labelled per type (IMEI for an iPad / phone, card number, magnet number) and the deposit is
+optional (blank is sent as 0.00, the column stays NOT NULL). A rep sees their own on My Account.
+**Contact:** `RepsService.requireContact` refuses a new rep without phone + email (422 in words) and refuses
+clearing either on edit; older reps without them stay editable for other fields. `AccountService` refuses a
+rep's change request that clears them. The rep form marks both required. Spec fixtures gained phone/email.
+**GPS (migration `20261227100000_sale_gps`):** first built as device capture ("Use my location", lat/lng
+decimals), then changed the same day at the team's request to ONE optional free-text column `sales.gps_location`
+(max 200), because many sales are made over the phone and the rep is not at the customer's address. It is typed
+on entry and editable like the customer phone (`sale-edit.logic`, the approver diff labels it "GPS location"); the
+sale page links it to Google Maps only when it reads as a "lat, lng" pair (`saleLocation#gpsMapsHref`); the sales
+export and its layout registry carry it as `gps`. The Permissions-Policy stays `geolocation=()`. The live-sales
+import does not read a GPS column yet. Operator: `prisma:deploy`.
+
+## A rep's phone and email: the rep and HR admins only (2026-12-27)
+
+**Rule (Redwave):** a rep's phone number and email are visible only to admins and the rep. **Audit:** rep
+responses already redact them without `hrm:edit` (`toRepView`); the users list is Admin-only and the audit log
+SA-only. The leak was the profile-change review queue: a rep's FIELD MANAGER reviews that rep's requests and was
+sent the rep's current phone, login email and contact email, plus any new ones requested, and was notified of
+them. **Fix (no migration):** `seesRepContact` (= SA or `hrm:edit`); for anyone else the queue drops requests
+that change the phone or email and nulls those fields on the rest; approve / reject of a contact change is a 403
+(audited); `ScopeService.reviewerUserIds(subject, { contactChange })` leaves the field manager out.
+`ReviewSubjectResponse.email` is now nullable; the review card hides it when null. Tests: account spec (4),
+`scope.reviewers.spec.ts` (2).
+
+## PC ID / order number, and the customer phone for admins only (2026-12-27)
+
+**Team requests (Shadman):** "PC ID or order number" on sales, mandatory; "customer phone number and email needs
+to be admin access only (not for manager or assistant manager)". Decisions (owner): PC ID is a typed field on a
+sale entered by hand (imports do not carry it); the customer phone is visible to admins only, even to the rep who
+typed it; sales keep NO customer email field (the rep-profile phone/email requirement stays as built).
+**PC ID:** `sales.pc_id` TEXT (same uncommitted migration as GPS, renamed `20261227100000_sale_gps_pc_id`).
+`SalesService.create` refuses a manual sale without it (422 in words); `createWithinTx` (imports) never asks.
+Editable through the edit window / edit requests, never cleared by a blank (`sale-edit.logic` text group).
+Searchable from the Sales list, shown on the sale page, and a `pc_id` column in the sales export + its layout.
+**Customer phone:** `common/privacy/private-contact.ts` holds the one gate for private contact details
+(`seesPrivateContact` = SA or `hrm:edit`; the rep-contact rule now reuses it) and a pure, non-mutating
+`redactCustomerPhone` that walks a response (sales, pages, edit-request `changes` and `diff`). A
+`CustomerContactInterceptor` on both sales controllers applies it for non-admins, chosen over per-method redaction
+because many methods return the raw sale and a new one could forget. Other modules read only selected sale
+columns (search, dashboards, chatbot) or are admin-only (pay runs, imports, hidden clawbacks). The form shows a
+locked "Hidden" phone field to non-admins and never sends it; the sale page reads "Hidden (admins only)".
+Tests: `private-contact.spec.ts`, the PC ID create rule, `sale-edit.logic` PC ID diff.

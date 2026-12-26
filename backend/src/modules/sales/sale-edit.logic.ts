@@ -41,6 +41,8 @@ export const EDITABLE_TEXT_FIELDS = [
   'province_state',
   'postal_code',
   'customer_phone',
+  'gps_location',
+  'pc_id',
   'activation_date',
 ] as const;
 
@@ -56,6 +58,8 @@ export interface SaleChanges {
   province_state?: string;
   postal_code?: string;
   customer_phone?: string | null;
+  gps_location?: string | null;
+  pc_id?: string;
   activation_date?: string | null;
   is_greenfield?: boolean;
   sale_type?: SaleTypeKey;
@@ -71,6 +75,8 @@ export interface SaleSnapshotForDiff {
   province_state: string;
   postal_code: string;
   customer_phone: string | null;
+  gps_location: string | null;
+  pc_id: string | null;
   activation_date: Date | null;
   is_greenfield: boolean;
   sale_type: SaleTypeKey;
@@ -86,6 +92,8 @@ export interface SaleEditInput {
   province_state?: string;
   postal_code?: string;
   customer_phone?: string;
+  gps_location?: string;
+  pc_id?: string;
   activation_date?: string;
   is_greenfield?: boolean;
   sale_type?: SaleTypeKey;
@@ -109,7 +117,8 @@ const sameSet = (a: string[], b: string[]): boolean => {
  */
 export function diffSaleChanges(current: SaleSnapshotForDiff, input: SaleEditInput): SaleChanges {
   const out: SaleChanges = {};
-  const text = (key: 'customer_name' | 'street' | 'city' | 'province_state' | 'postal_code') => {
+  // A blank value never clears these: they are required (pc_id since 2026-12-27).
+  const text = (key: 'customer_name' | 'street' | 'city' | 'province_state' | 'postal_code' | 'pc_id') => {
     const next = input[key]?.trim();
     if (next !== undefined && next !== '' && next !== current[key]) out[key] = next;
   };
@@ -118,7 +127,8 @@ export function diffSaleChanges(current: SaleSnapshotForDiff, input: SaleEditInp
   text('city');
   text('province_state');
   text('postal_code');
-  for (const key of ['customer_first_name', 'customer_last_name', 'customer_phone'] as const) {
+  text('pc_id');
+  for (const key of ['customer_first_name', 'customer_last_name', 'customer_phone', 'gps_location'] as const) {
     if (input[key] === undefined) continue;
     const next = blankToNull(input[key]);
     if (next !== current[key]) out[key] = next;

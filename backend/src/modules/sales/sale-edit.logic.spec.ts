@@ -31,6 +31,8 @@ describe('diffSaleChanges', () => {
     province_state: 'MB',
     postal_code: 'R0R0R0',
     customer_phone: null,
+    gps_location: null,
+    pc_id: null,
     activation_date: new Date('2026-11-12T00:00:00.000Z'),
     is_greenfield: false,
     sale_type: 'regular' as const,
@@ -59,19 +61,25 @@ describe('diffSaleChanges', () => {
 describe('customer phone in an edit (2026-11-28)', () => {
   const current = {
     customer_name: 'Jane Doe', customer_first_name: null, customer_last_name: null, street: '1 St', city: 'Town',
-    province_state: 'MB', postal_code: 'R0R0R0', customer_phone: null, activation_date: null, is_greenfield: false, sale_type: 'regular' as const, product_ids: ['p1'],
+    province_state: 'MB', postal_code: 'R0R0R0', customer_phone: null, gps_location: null, pc_id: null, activation_date: null, is_greenfield: false, sale_type: 'regular' as const, product_ids: ['p1'],
   };
   it('adds, keeps and clears a phone like the other optional fields', () => {
     expect(diffSaleChanges(current, { customer_phone: '(780) 581-7603' })).toEqual({ customer_phone: '(780) 581-7603' });
     expect(diffSaleChanges({ ...current, customer_phone: '555' }, { customer_phone: '555' })).toEqual({});
     expect(diffSaleChanges({ ...current, customer_phone: '555' }, { customer_phone: '' })).toEqual({ customer_phone: null });
+    // GPS location is a free-text field edited the same way (2026-12-27).
+    expect(diffSaleChanges(current, { gps_location: ' 49.89, -97.13 ' })).toEqual({ gps_location: '49.89, -97.13' });
+    expect(diffSaleChanges({ ...current, gps_location: 'x' }, { gps_location: '' })).toEqual({ gps_location: null });
+    // PC ID / order number: set or changed, never cleared by a blank (it is required). 2026-12-27
+    expect(diffSaleChanges(current, { pc_id: ' ORD-1 ' })).toEqual({ pc_id: 'ORD-1' });
+    expect(diffSaleChanges({ ...current, pc_id: 'ORD-1' }, { pc_id: '' })).toEqual({});
   });
 });
 
 describe('sale type in an edit (2026-12-23)', () => {
   const current = {
     customer_name: 'Jane Doe', customer_first_name: null, customer_last_name: null, street: '1 St', city: 'Town',
-    province_state: 'MB', postal_code: 'R0R0R0', customer_phone: null, activation_date: null,
+    province_state: 'MB', postal_code: 'R0R0R0', customer_phone: null, gps_location: null, pc_id: null, activation_date: null,
     is_greenfield: false, sale_type: 'regular' as const, product_ids: ['p1'],
   };
   it('records a changed type, and nothing when it is the same', () => {

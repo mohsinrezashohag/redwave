@@ -78,6 +78,18 @@ export class UpdateSaleDto {
   @MaxLength(30)
   customer_phone?: string;
 
+  @ApiPropertyOptional({ example: '49.895136, -97.138374', description: 'Customer GPS location. An empty string clears it.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  gps_location?: string;
+
+  @ApiPropertyOptional({ example: 'ORD-55821', description: 'PC ID / order number. Cannot be cleared once set.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  pc_id?: string;
+
   @ApiPropertyOptional({
     example: '2026-01-15',
     description: 'YYYY-MM-DD. Reference only. An empty string clears it.',

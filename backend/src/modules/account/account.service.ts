@@ -25,6 +25,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../common/audit/audit.service';
 import { ScopeService } from '../../common/scope/scope.service';
 import { AuthUser } from '../../common/rbac/auth-user.type';
+import { seesPrivateContact } from '../../common/privacy/private-contact';
 import { USER_PUBLIC_SELECT } from '../../common/util/user-public';
 import { AvatarService } from '../../common/avatar/avatar.service';
 import { isAvatarPreset } from '../../common/avatar/avatar.logic';
@@ -50,6 +51,18 @@ const REP_FIELDS = [
   'jacket_size',
   'tshirt_size',
 ] as const;
+
+/**
+ * A rep's phone number and email are visible only to the rep and to admins (`seesPrivateContact`). A field
+ * manager reviews the rest of a rep's profile changes, but never sees or decides a change to them. — 2026-12-27
+ */
+export const seesRepContact = seesPrivateContact;
+
+/** Whether a request changes the phone or the email. */
+export function touchesContact(proposed: unknown): boolean {
+  const p = (proposed ?? {}) as Record<string, unknown>;
+  return p.phone !== undefined || p.email !== undefined;
+}
 
 /** Rep PII — written to the audit log as presence only, never the value (docs/security.md §8). */
 const REP_PII = new Set<string>(['email', 'address_street', 'address_city', 'address_province', 'address_postal']);
@@ -156,6 +169,13 @@ export class AccountService {
         'Contact email, address and uniform sizes belong to a rep profile, and your account is not linked to a rep.',
       );
     }
+    // A rep's phone and email are required (2026-12-27): a rep may change them, never remove them.
+    if (user.repId && proposed.phone !== undefined && !proposed.phone.trim()) {
+      throw new UnprocessableEntityException('A phone number is required. Enter the new number instead of clearing it.');
+    }
+    if (user.repId && proposed.email !== undefined && !proposed.email.trim()) {
+      throw new UnprocessableEntityException('An email address is required. Enter the new address instead of clearing it.');
+    }
     // The photo is UPLOADED, never a link (2026-11-12): '' removes it, otherwise it must be an avatar file
     // this user uploaded. A rep's photo is their HR headshot, so a rep can't set one here. The Super Admin
     // instead picks one of the built-in avatars (`preset:*`) and has no upload.
@@ -192,7 +212,7 @@ export class AccountService {
       after: auditSafe(proposed),
     });
     // Best-effort: notify the reviewer(s) there's a request to review. — profile_change_requested
-    const reviewers = await this.scope.reviewerUserIds(user.id);
+    const reviewers = await this.scope.reviewerUserIds(user.id, { contactChange: touchesContact(proposed) });
     await this.emitter.emitMany(reviewers, {
       eventType: 'profile_change_requested',
       title: 'Profile change to review',
@@ -293,13 +313,19 @@ export class AccountService {
     // Photos: the subject's current one as a display URL, and the PROPOSED upload as a preview, so the reviewer
     // sees two pictures rather than a storage path. — 2026-11-12
     const urls = await this.avatars.resolve(rows.map((r) => r.subject));
+    // Contact details only for an HR admin: a field manager sees neither a contact change nor the rep's
+    // phone / email on any other request. — seesRepContact
+    const contact = seesRepContact(reviewer);
+    const visible = contact ? rows : rows.filter((r) => !touchesContact(r.proposed_changes));
     return Promise.all(
-      rows.map(async ({ subject: { rep_login, ...subject }, ...row }) => {
+      visible.map(async ({ subject: { rep_login, ...raw }, ...row }) => {
+        const subject = contact ? raw : { ...raw, email: null, phone: null };
+        const rep = rep_login && !contact ? { ...rep_login, email: null } : rep_login;
         const proposedPhoto = (row.proposed_changes as ProposedChanges | null)?.avatar_url;
         return {
           ...row,
           proposed_avatar_preview: proposedPhoto ? await this.avatars.previewPath(proposedPhoto) : null,
-          subject: { ...subject, avatar_url: urls.get(subject.id) ?? null, rep: rep_login ?? null },
+          subject: { ...subject, avatar_url: urls.get(subject.id) ?? null, rep: rep ?? null },
         };
       }),
     );
@@ -394,6 +420,16 @@ export class AccountService {
         after: { reason: 'not the authorized reviewer for this request' },
       });
       throw new ForbiddenException('You are not the authorized reviewer for this request');
+    }
+    if (touchesContact(request.proposed_changes) && !seesRepContact(reviewer)) {
+      await this.audit.log({
+        actorId: reviewer.id,
+        entityType: 'profile_change_requests',
+        entityId: requestId,
+        action: 'access_denied',
+        after: { reason: 'a phone or email change is reviewed by HR admins only' },
+      });
+      throw new ForbiddenException('A change to a phone number or email is reviewed by an admin.');
     }
     return request;
   }

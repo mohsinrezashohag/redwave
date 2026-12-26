@@ -144,6 +144,8 @@ const EDIT_LABELS: Record<string, string> = {
   province_state: 'Province/State',
   postal_code: 'Postal code',
   customer_phone: 'Phone',
+  gps_location: 'GPS location',
+  pc_id: 'PC ID / order number',
   activation_date: 'Activation date',
   is_greenfield: 'Greenfield',
   sale_type: 'Sale type',
@@ -241,6 +243,8 @@ export class SalesService {
       province_state: dto.province_state,
       postal_code: dto.postal_code,
       customer_phone: dto.customer_phone?.trim() || null,
+      gps_location: dto.gps_location?.trim() || null,
+      pc_id: dto.pc_id?.trim() || null,
       mpu_id: dto.mpu_id ?? null,
       sale_type: saleType,
       is_greenfield: isGreenfield,
@@ -333,6 +337,11 @@ export class SalesService {
   }
 
   async create(dto: CreateSaleDto, user: AuthUser) {
+    // The PC ID / order number is required on a sale entered by hand (2026-12-27). Imports do not carry it,
+    // so the rule lives here and not in the shared resolveSaleCreate.
+    if (!dto.pc_id?.trim()) {
+      throw new UnprocessableEntityException('Enter the PC ID or order number for this sale.');
+    }
     const resolved = await this.resolveSaleCreate(this.prisma, dto, user, {
       requireValidation: await this.requiresManagerValidation(),
     });
@@ -725,6 +734,8 @@ export class SalesService {
       province_state: sale.province_state,
       postal_code: sale.postal_code,
       customer_phone: sale.customer_phone,
+      gps_location: sale.gps_location,
+      pc_id: sale.pc_id,
       activation_date: sale.activation_date,
       is_greenfield: sale.is_greenfield,
       sale_type: sale.sale_type,
@@ -795,6 +806,8 @@ export class SalesService {
         province_state: changes.province_state,
         postal_code: changes.postal_code,
         customer_phone: changes.customer_phone,
+        gps_location: changes.gps_location,
+        pc_id: changes.pc_id,
         activation_date:
           changes.activation_date !== undefined
             ? changes.activation_date
@@ -1394,6 +1407,7 @@ export class SalesService {
       and.push({
         OR: [
           { sale_code: has },
+          { pc_id: has },
           { customer_name: has },
           { street: has },
           { city: has },

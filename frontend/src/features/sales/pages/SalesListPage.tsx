@@ -13,7 +13,7 @@ import { ImportWarningsBanner } from '../components/ImportWarningsBanner';
 import { Can } from '../../../auth/Can';
 import { useCan } from '../../../auth/useCan';
 import { ExportMenu } from '../../../components/data/ExportMenu';
-import type { ExportColumn } from '../../../lib/export/exportRows';
+import { applySaleExportLayout, type KeyedColumn } from '../saleExportLayout';
 import { exportFilename } from '../../../lib/export/exportFilename';
 import { displayDate, todayIso } from '../../../lib/format/date';
 import { useProductTypes } from '../../productTypes/api/useProductTypes';
@@ -87,45 +87,49 @@ export default function SalesListPage() {
   const row = saleExportRowAccessor(behaviourByType); // projects each sale once, not once per column
   // TRUE/FALSE, not Yes/No (team request 2026-12-25): Excel filters it as a real true/false cell.
   const yesNo = (on: boolean) => (on ? 'TRUE' : 'FALSE');
-  const exportColumns: ExportColumn<Sale>[] = [
-    { header: 'Sale ID', value: (s) => s.sale_code },
-    { header: 'Sale date', value: (s) => displayDate(s.sale_date) },
+  // Each column carries the Sales export registry key it stands for, so the layout in use can reorder,
+  // rename or drop it (applySaleExportLayout). Keep the keys in step with export-fields.registry.ts.
+  const exportColumns: KeyedColumn<Sale>[] = [
+    { key: 'sale_code', header: 'Sale ID', value: (s) => s.sale_code },
+    { key: 'sale_date', header: 'Sale date', value: (s) => displayDate(s.sale_date) },
+    { key: 'pc_id', header: 'PC ID', value: (s) => s.pc_id ?? '' },
     // The partner-facing Agent ID first, falling back to our internal code — the SAME pairing the client
     // statement freezes, so a sales export lines up against a bill agent-for-agent.
-    { header: 'Agent ID', value: (s) => s.rep_external_code ?? s.rep_code ?? '' },
-    { header: 'Agent Name', value: (s) => s.rep_name ?? '' },
-    { header: 'Customer', value: (s) => s.customer_name },
+    { key: 'rep_external_code', header: 'Agent ID', value: (s) => s.rep_external_code ?? s.rep_code ?? '' },
+    { key: 'rep_name', header: 'Agent Name', value: (s) => s.rep_name ?? '' },
+    { key: 'customer_name', header: 'Customer', value: (s) => s.customer_name },
     // The client code (VF / RF / CTI) everywhere; the full name only fits in CSV/Excel. "Channel" used to
     // print the same code under a second name, which read as a different field. 2026-11-16
-    { header: 'Client', value: (s) => clientCode(s.client_id) },
-    { header: 'Client name', value: (s) => clientName(s.client_id), pdf: false },
-    { header: 'Product', value: (s) => row(s).product_name },
-    { header: 'Internet', value: (s) => yesNo(row(s).has_internet), boolean: true },
-    { header: 'TV', value: (s) => yesNo(row(s).has_tv), boolean: true },
-    { header: 'Home Phone', value: (s) => yesNo(row(s).has_home_phone), boolean: true },
-    { header: 'Internet rate', value: (s) => row(s).internet_rate, money: true },
-    { header: 'TV rate', value: (s) => row(s).tv_rate, money: true },
-    { header: 'HP rate', value: (s) => row(s).hp_rate, money: true },
-    { header: 'Other', value: (s) => row(s).other_total, money: true },
-    { header: 'Total', value: (s) => row(s).total, money: true },
-    { header: 'Incentive', value: (s) => row(s).incentive, money: true, pdf: false },
-    { header: 'Rate basis', value: (s) => row(s).rate_basis },
-    { header: 'Sale type', value: (s) => saleTypeLabel(s.sale_type) },
-    { header: 'Greenfield', value: (s) => yesNo(s.is_greenfield), boolean: true },
-    { header: 'Status', value: (s) => saleStatusLabel(s.status) },
+    { key: 'client_code', header: 'Client', value: (s) => clientCode(s.client_id) },
+    { key: 'client_name', header: 'Client name', value: (s) => clientName(s.client_id), pdf: false },
+    { key: 'product_name', header: 'Product', value: (s) => row(s).product_name },
+    { key: 'has_internet', header: 'Internet', value: (s) => yesNo(row(s).has_internet), boolean: true },
+    { key: 'has_tv', header: 'TV', value: (s) => yesNo(row(s).has_tv), boolean: true },
+    { key: 'has_home_phone', header: 'Home Phone', value: (s) => yesNo(row(s).has_home_phone), boolean: true },
+    { key: 'internet_rate', header: 'Internet rate', value: (s) => row(s).internet_rate, money: true },
+    { key: 'tv_rate', header: 'TV rate', value: (s) => row(s).tv_rate, money: true },
+    { key: 'hp_rate', header: 'HP rate', value: (s) => row(s).hp_rate, money: true },
+    { key: 'other_total', header: 'Other', value: (s) => row(s).other_total, money: true },
+    { key: 'total', header: 'Total', value: (s) => row(s).total, money: true },
+    { key: 'incentive', header: 'Incentive', value: (s) => row(s).incentive, money: true, pdf: false },
+    { key: 'rate_basis', header: 'Rate basis', value: (s) => row(s).rate_basis },
+    { key: 'sale_type', header: 'Sale type', value: (s) => saleTypeLabel(s.sale_type) },
+    { key: 'is_greenfield', header: 'Greenfield', value: (s) => yesNo(s.is_greenfield), boolean: true },
+    { key: 'status', header: 'Status', value: (s) => saleStatusLabel(s.status) },
     {
-      header: 'Pay period',
+      key: 'pay_period', header: 'Pay period',
       value: (s) =>
         s.pay_period ? `#${s.pay_period.period_number} (${displayDate(s.pay_period.start_date)} to ${displayDate(s.pay_period.end_date)})` : '',
       pdf: false,
     },
-    { header: 'Validated on', value: (s) => (s.validated_at ? displayDate(s.validated_at) : ''), pdf: false },
-    { header: 'MPU ID', value: (s) => s.mpu_id ?? '', pdf: false },
-    { header: 'Street', value: (s) => s.street, pdf: false },
-    { header: 'City', value: (s) => s.city, pdf: false },
-    { header: 'Province', value: (s) => s.province_state, pdf: false },
-    { header: 'Postal code', value: (s) => s.postal_code, pdf: false },
-    { header: 'Phone', value: (s) => s.customer_phone ?? '', pdf: false },
+    { key: 'validated_on', header: 'Validated on', value: (s) => (s.validated_at ? displayDate(s.validated_at) : ''), pdf: false },
+    { key: 'mpu_id', header: 'MPU ID', value: (s) => s.mpu_id ?? '', pdf: false },
+    { key: 'street', header: 'Street', value: (s) => s.street, pdf: false },
+    { key: 'city', header: 'City', value: (s) => s.city, pdf: false },
+    { key: 'province', header: 'Province', value: (s) => s.province_state, pdf: false },
+    { key: 'postal_code', header: 'Postal code', value: (s) => s.postal_code, pdf: false },
+    { key: 'customer_phone', header: 'Phone', value: (s) => s.customer_phone ?? '', pdf: false },
+    { key: 'gps', header: 'GPS location', value: (s) => s.gps_location ?? '', pdf: false },
   ];
 
   const exportFile = exportFilename({
@@ -146,16 +150,11 @@ export default function SalesListPage() {
               filename={exportFile}
               title="Sales"
               columns={exportColumns}
-              getRows={async (format: ExportFormat) =>
-                (
-                  await recordExport.mutateAsync({
-                    format,
-                    filters,
-                    onlyNew,
-                    filename: exportFile,
-                  })
-                ).rows
-              }
+              getRows={async (format: ExportFormat) => {
+                const result = await recordExport.mutateAsync({ format, filters, onlyNew, filename: exportFile });
+                // The Sales export layout in use comes back with the rows (Administration → Export layouts).
+                return { rows: result.rows, columns: applySaleExportLayout(exportColumns, result.columns) };
+              }}
             />
             )}
             <Can permission="sales:create">

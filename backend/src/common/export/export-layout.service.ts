@@ -37,7 +37,7 @@ import { ReviseExportLayoutDto, SaveExportLayoutDto } from '../../modules/report
  * expenses, but no export reads a layout for them yet, so the admin screen must not offer them: a layout
  * saved there would change nothing, which is exactly the "it doesn't work" trap.
  */
-export const APPLIED_REPORT_TYPES: readonly ReportType[] = ['payroll', 'statement'];
+export const APPLIED_REPORT_TYPES: readonly ReportType[] = ['payroll', 'statement', 'sales'];
 
 /** Read a stored jsonb column list defensively — a malformed row must not crash a render. */
 function parseColumns(raw: unknown): LayoutColumn[] {

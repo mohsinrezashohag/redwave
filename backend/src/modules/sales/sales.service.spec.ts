@@ -90,10 +90,18 @@ const createDto = {
   city: 'Town',
   province_state: 'MB',
   postal_code: 'R0R0R0',
+  pc_id: 'ORD-1',
   items: [{ product_id: 'p1' }],
 };
 
 describe('SalesService.create', () => {
+  it('requires the PC ID / order number on a sale entered by hand (2026-12-27)', async () => {
+    const { service, prisma } = make(ALL);
+    await expect(service.create({ ...createDto, pc_id: '  ' }, authUser('rep-self'))).rejects.toThrow(/PC ID or order number/);
+    await expect(service.create({ ...createDto, pc_id: undefined }, authUser('rep-self'))).rejects.toThrow(/PC ID or order number/);
+    expect(prisma.sale.create).not.toHaveBeenCalled();
+  });
+
   it('rejects an out-of-scope rep_id with 403 (+ audit) — scoping enforced', async () => {
     const { service, audit, prisma } = make(SELF);
     await expect(

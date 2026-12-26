@@ -54,7 +54,8 @@ export function ReviewRequestCard({ request }: { request: ReviewRequest }) {
         <Avatar name={request.subject.full_name} src={request.subject.avatar_url} size="md" />
         <div className={styles.identity}>
           <span className={styles.name}>{request.subject.full_name}</span>
-          <span className={styles.email}>{request.subject.email}</span>
+          {/* null for a field manager: a rep's contact details are for HR admins only (2026-12-27). */}
+          {request.subject.email && <span className={styles.email}>{request.subject.email}</span>}
         </div>
         <span className={styles.time}>Submitted {displayDate(request.created_at)}</span>
       </div>

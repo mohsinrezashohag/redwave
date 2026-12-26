@@ -65,7 +65,7 @@ export default function RepDetailPage() {
               ariaLabel="Rep sections"
               items={[
                 { value: 'profile', label: 'Profile', content: <RepProfileCard rep={r} /> },
-                { value: 'equipment', label: 'Equipment', content: <RepEquipmentPanel repId={r.id} /> },
+                { value: 'equipment', label: 'Assets', content: <RepEquipmentPanel repId={r.id} /> },
                 { value: 'documents', label: 'Documents', content: <RepDocumentsPanel repId={r.id} /> },
                 // Comparing PII side by side is HR's (hrm:edit); the server enforces it too. 2026-11-13
                 ...(canEdit ? [{ value: 'accuracy', label: 'Data accuracy', content: <RepDataAccuracyPanel repId={r.id} /> }] : []),

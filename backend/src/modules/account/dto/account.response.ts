@@ -140,8 +140,12 @@ export class ReviewSubjectResponse {
   @ApiProperty()
   id!: string;
 
-  @ApiProperty()
-  email!: string;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Login email. null for a reviewer who may not see a rep\'s contact details (only HR admins may).',
+  })
+  email!: string | null;
 
   @ApiProperty()
   full_name!: string;

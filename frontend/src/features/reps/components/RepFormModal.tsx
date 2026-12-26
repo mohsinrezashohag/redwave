@@ -221,10 +221,10 @@ export function RepFormModal({ state, onClose, onSaved }: { state: RepFormState;
           <h3 className={styles.sectionTitle}>Personal</h3>
           <div className={styles.grid2}>
             {date('date_of_birth', 'Date of birth', false, today)}
-            <FormField label="Phone" error={errors.phone?.message}>
+            <FormField label="Phone" required error={errors.phone?.message}>
               <PrivateInput {...register('phone')} inputMode="tel" placeholder="204 555 0142" />
             </FormField>
-            <FormField label="Email" error={errors.email?.message}>
+            <FormField label="Email" required error={errors.email?.message}>
               <PrivateInput {...register('email')} type="email" placeholder="jordan@example.com" />
             </FormField>
             <FormField

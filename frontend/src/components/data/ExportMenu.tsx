@@ -12,6 +12,12 @@ import { useToast, type MenuEntry } from '../ui';
 import { useApiErrorToast } from '../../lib/api/apiError';
 import { exportRows, type ExportColumn, type ExportFormat } from '../../lib/export/exportRows';
 
+/** Rows plus the columns to use for THIS file, when the server decides them (a saved export layout). */
+export interface ExportBatch<Row> {
+  rows: Row[];
+  columns: ExportColumn<Row>[];
+}
+
 export interface ExportMenuProps<Row> {
   filename: string;
   columns: ExportColumn<Row>[];
@@ -19,7 +25,7 @@ export interface ExportMenuProps<Row> {
    * Resolve the rows to export — the full filtered set or the current selection. Receives the chosen format,
    * for callers that RECORD the export server-side before the file is built (the sales export log).
    */
-  getRows: (format: ExportFormat) => Promise<Row[]> | Row[];
+  getRows: (format: ExportFormat) => Promise<Row[] | ExportBatch<Row>> | Row[] | ExportBatch<Row>;
   title?: string;
   label?: string;
   /** Extra downloads offered in the same menu (e.g. server-built files), shown above Print. */
@@ -37,12 +43,14 @@ export function ExportMenu<Row>({ filename, columns, getRows, title, label = 'Ex
     if (busy) return;
     setBusy(true);
     try {
-      const rows = await getRows(format);
+      const got = await getRows(format);
+      const rows = Array.isArray(got) ? got : got.rows;
+      const cols = Array.isArray(got) ? columns : got.columns;
       if (!rows.length) {
         toast({ title: 'Nothing to export', description: 'No rows match the current filters.', tone: 'info' });
         return;
       }
-      await exportRows({ format, filename, columns, rows, title });
+      await exportRows({ format, filename, columns: cols, rows, title });
     } catch (err) {
       onError(err);
     } finally {
