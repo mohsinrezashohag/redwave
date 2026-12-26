@@ -123,6 +123,9 @@ const EXPENSE_FIELD_CONFIGS: {
     requires_description: false,
     amount_soft_cap: '30.00', // PER MEAL — over it → a soft Warning (BRD §7.1 dinner cap)
     fields: [
+      // Lunch / Dinner split for the weekly mileage sheet (2026-12-26). Older meals have no value and land in
+      // "Meals (other)" there; the bootstrap MERGE appends this field to an already-seeded meals config.
+      { key: 'meal_type', label: 'Meal', type: 'select', options: ['Lunch', 'Dinner', 'Lunch and dinner', 'Other'], required: true },
       { key: 'vendor', label: 'Vendor', type: 'text', required: true },
       // The cap is per MEAL, so one item covering lunch AND dinner declares 2 and is judged against $60.
       // Without this, combining a day's meals into one item is flagged while splitting them is not. — EXP-013

@@ -5466,20 +5466,23 @@ paths:
       summary: Update an expense category config (label / receipt rule / active /
         per-type fields / soft cap)
       tags: *a194
-  /v1/expense-exports:
-    get:
-      description: Requires expenses:view.
-      operationId: ExpenseExportsController_list_v1
+  /v1/expense-exports/workbook:
+    post:
+      description: "Requires expenses:export. Trips (one row per person per day:
+        from/to, claim km, mileage, lunch, dinner, gas, hotel, other, status,
+        notes, receipt numbers) + Week Summary, over the caller-scoped, filtered
+        items. Personal items are excluded. Recorded in expense_exports."
+      operationId: ExpenseExportsController_workbook_v1
       parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExpenseFileExportDto"
       responses:
-        "200":
+        "201":
           description: ""
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/ExpenseExportResponse"
         "400": &a195
           description: Bad Request — validation failed
           content:
@@ -5518,9 +5521,58 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelopeDto"
       security: &a201
         - bearer: []
-      summary: List expense exports
+      summary: Download the weekly mileage sheet (Excel)
       tags: &a202
         - Expenses
+  /v1/expense-exports/receipts:
+    post:
+      description: Requires expenses:export. Every receipt in the caller-scoped,
+        filtered items, one per page, captioned with the same R-numbers as the
+        weekly sheet. 422 above 300 receipts; 503 when storage is not
+        configured. Audited as a download.
+      operationId: ExpenseExportsController_receipts_v1
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExpenseFileExportDto"
+      responses:
+        "201":
+          description: ""
+        "400": *a195
+        "401": *a196
+        "403": *a197
+        "404": *a198
+        "409": *a199
+        "422": *a200
+      security: *a201
+      summary: Download the receipts for a selection (one PDF)
+      tags: *a202
+  /v1/expense-exports:
+    get:
+      description: Requires expenses:view.
+      operationId: ExpenseExportsController_list_v1
+      parameters: []
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ExpenseExportResponse"
+        "400": *a195
+        "401": *a196
+        "403": *a197
+        "404": *a198
+        "409": *a199
+        "422": *a200
+      security: *a201
+      summary: List expense exports
+      tags: *a202
     post:
       description: Requires expenses:export. Records the request with a stubbed
         file_url (generation deferred).
@@ -14253,6 +14305,35 @@ components:
           example: "30.00"
           nullable: true
           description: A decimal string, or null to clear the cap.
+    ExpenseFileExportDto:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+            - draft
+            - submitted
+            - approved
+            - rejected
+            - sent_back
+        category:
+          type: string
+          example: meals
+        rep_id:
+          type: string
+        client_id:
+          type: string
+        pay_period_id:
+          type: string
+        from:
+          type: string
+          example: 2026-12-14
+        to:
+          type: string
+          example: 2026-12-20
+        search:
+          type: string
+          description: Search the description.
     ExpenseExportResponse:
       type: object
       properties:

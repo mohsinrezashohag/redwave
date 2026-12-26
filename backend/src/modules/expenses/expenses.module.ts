@@ -18,6 +18,7 @@ import { KmRateService } from './km-rate.service';
 import { ExpenseSettingsService } from './expense-settings.service';
 import { ExpensePayrunProvider } from './expense-payrun.provider';
 import { MapsService } from './maps.service';
+import { ExpenseWorkbookService } from './expense-workbook.service';
 
 @Module({
   imports: [StorageModule, FilesModule],
@@ -34,6 +35,7 @@ import { MapsService } from './maps.service';
     ExpenseReportsService,
     FieldConfigService,
     ExpenseExportService,
+    ExpenseWorkbookService,
     KmRateService,
     ExpenseSettingsService,
     MapsService,

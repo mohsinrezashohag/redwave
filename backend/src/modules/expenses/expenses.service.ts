@@ -49,6 +49,12 @@ const isoDate = (d: Date): string => d.toISOString().slice(0, 10);
 const isLegacyReceiptRef = (value: string): boolean =>
   value.startsWith('http://') || value.startsWith('https://') || value.startsWith('local://');
 
+/** The list filters, without paging (the exports take the same set). */
+export type ExpenseItemFilters = Pick<
+  ListExpenseItemsQuery,
+  'status' | 'category' | 'rep_id' | 'client_id' | 'pay_period_id' | 'from' | 'to' | 'search'
+>;
+
 const ITEM_INCLUDE = {
   km_log: { include: { stops: { orderBy: { stop_order: 'asc' } } } },
   // Names ride with the item so a list or export never depends on a capped reps lookup.
@@ -212,17 +218,7 @@ export class ExpensesService {
 
   // ── List / detail ───────────────────────────────────────────────────────────────
   async list(query: ListExpenseItemsQuery, user: AuthUser) {
-    const and: Prisma.ExpenseItemWhereInput[] = [await this.scopeWhere(user)];
-    if (query.status) and.push({ status: query.status });
-    if (query.category) and.push({ category: query.category });
-    if (query.rep_id) and.push({ rep_id: query.rep_id });
-    if (query.client_id) and.push({ client_id: query.client_id });
-    if (query.pay_period_id) and.push({ pay_period_id: query.pay_period_id });
-    if (query.from) and.push({ expense_date: { gte: dateOnly(query.from) } });
-    if (query.to) and.push({ expense_date: { lte: dateOnly(query.to) } });
-    if (query.search) and.push({ description: { contains: query.search, mode: 'insensitive' } });
-
-    const where: Prisma.ExpenseItemWhereInput = { AND: and };
+    const where = await this.filterWhere(query, user);
     const { skip, take, page, limit } = toSkipTake(query);
     const orderBy = resolveOrderBy(query.sort, SORTABLE, { expense_date: 'desc' });
     const [data, total, configs] = await Promise.all([
@@ -239,19 +235,10 @@ export class ExpensesService {
    * home for the report-header count until the report-as-folder rework lands. — EXP-013 / EXP-001a
    */
   async validationSummary(query: ListExpenseItemsQuery, user: AuthUser) {
-    const and: Prisma.ExpenseItemWhereInput[] = [await this.scopeWhere(user)];
-    if (query.status) and.push({ status: query.status });
-    if (query.category) and.push({ category: query.category });
-    if (query.rep_id) and.push({ rep_id: query.rep_id });
-    if (query.client_id) and.push({ client_id: query.client_id });
-    if (query.pay_period_id) and.push({ pay_period_id: query.pay_period_id });
-    if (query.from) and.push({ expense_date: { gte: dateOnly(query.from) } });
-    if (query.to) and.push({ expense_date: { lte: dateOnly(query.to) } });
-    if (query.search) and.push({ description: { contains: query.search, mode: 'insensitive' } });
-
+    const where = await this.filterWhere(query, user);
     const [items, configs] = await Promise.all([
       this.prisma.expenseItem.findMany({
-        where: { AND: and },
+        where,
         select: { category: true, amount: true, receipt_url: true, field_values: true, km_log: { select: { billable_km: true } } },
       }),
       this.loadConfigs(),
@@ -794,6 +781,23 @@ export class ExpensesService {
   /** Attach the derived `validation` block to an item response (read paths). */
   private withValidation<T extends ItemForValidation>(item: T, configs: ConfigMap): T & { validation: ReturnType<ExpensesService['itemValidation']> } {
     return { ...item, validation: this.itemValidation(item, configs) };
+  }
+
+  /**
+   * The scoped + filtered WHERE shared by the list, the validation summary and the server-built exports, so
+   * an export holds exactly the items the caller sees on screen. — §5
+   */
+  async filterWhere(query: ExpenseItemFilters, user: AuthUser): Promise<Prisma.ExpenseItemWhereInput> {
+    const and: Prisma.ExpenseItemWhereInput[] = [await this.scopeWhere(user)];
+    if (query.status) and.push({ status: query.status });
+    if (query.category) and.push({ category: query.category });
+    if (query.rep_id) and.push({ rep_id: query.rep_id });
+    if (query.client_id) and.push({ client_id: query.client_id });
+    if (query.pay_period_id) and.push({ pay_period_id: query.pay_period_id });
+    if (query.from) and.push({ expense_date: { gte: dateOnly(query.from) } });
+    if (query.to) and.push({ expense_date: { lte: dateOnly(query.to) } });
+    if (query.search) and.push({ description: { contains: query.search, mode: 'insensitive' } });
+    return { AND: and };
   }
 
   /** Scope fragment: own (submitted_by) or roster (rep_id) items; Super Admin/Admin → all. — §5 */

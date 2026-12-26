@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ExportFormat } from '@prisma/client';
-import { IsEnum, IsOptional, IsUUID } from 'class-validator';
+import { ExportFormat, ExpenseReportStatus } from '@prisma/client';
+import { IsEnum, IsOptional, IsString, IsUUID, Matches } from 'class-validator';
 
 /**
  * Request an expense export. — SRS EXP-010
@@ -21,4 +21,52 @@ export class CreateExportDto {
   @IsOptional()
   @IsUUID()
   pay_period_id?: string;
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The expense-list filters for the server-built files (weekly workbook + receipts PDF). Same meaning as the
+ * list query; the server applies the caller's scope on top (§5).
+ */
+export class ExpenseFileExportDto {
+  @ApiPropertyOptional({ enum: ExpenseReportStatus })
+  @IsOptional()
+  @IsEnum(ExpenseReportStatus)
+  status?: ExpenseReportStatus;
+
+  @ApiPropertyOptional({ example: 'meals' })
+  @IsOptional()
+  @IsString()
+  category?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  rep_id?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  client_id?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  pay_period_id?: string;
+
+  @ApiPropertyOptional({ example: '2026-12-14' })
+  @IsOptional()
+  @Matches(DATE, { message: 'from must be a YYYY-MM-DD date' })
+  from?: string;
+
+  @ApiPropertyOptional({ example: '2026-12-20' })
+  @IsOptional()
+  @Matches(DATE, { message: 'to must be a YYYY-MM-DD date' })
+  to?: string;
+
+  @ApiPropertyOptional({ description: 'Search the description.' })
+  @IsOptional()
+  @IsString()
+  search?: string;
 }

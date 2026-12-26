@@ -654,6 +654,13 @@ forbids.
   ships with both relaxed. **Absent config means REQUIRED**, so a new category never silently stops
   asking, and relaxing either one never relaxes the **money**: a missing amount is still a blocking
   Alert and the soft cap still warns. A blank description displays as the category label.
+  **Server-built expense files (2026-12-26):** `POST /v1/expense-exports/workbook` (the team's weekly mileage
+  sheet: Trips one row per person per day with from/to, claim km = `billable_km`, mileage, Lunch / Dinner /
+  Meals (other) by the meals `meal_type` field, gas, hotel, other, notes from the latest review note in the audit
+  log; plus Week Summary) and `POST /v1/expense-exports/receipts` (every receipt in one PDF, numbered R1, R2...
+  in the same order as the workbook's Receipts column, max 300) both take the list filters through
+  `ExpensesService.filterWhere` (same scope as the screen) and leave personal items out. Pure layout in
+  `expense-workbook.logic.ts`.
 - **Effective-dated config is APPEND-A-NEW-FUTURE-ROW** (#10). **Rates start on ANY date (2026-12-25)**: every rate form (billing, rep, product, product type, km) takes a plain `DatePicker` (today or later), not a pay period, because a commission report prices each sale by the rate in force on its own sale date. The UI shows a read-only
   current/pending/past table plus an "add rate" form; a future row supersedes the scope's pending
   row and bounds the current one **server-side**. Only **pending** rows may be edited or deleted.

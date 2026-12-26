@@ -18,9 +18,17 @@ export function categoryLabel(key: string, configs?: FieldConfig[]): string {
  * one is legitimate — falling back to the category label keeps lists readable instead of printing an empty
  * cell that looks like missing data. Display only: the stored value is left exactly as the rep entered it.
  */
-export function descriptionLabel(item: { description?: string | null; category: string }, configs?: FieldConfig[]): string {
+export function descriptionLabel(
+  item: { description?: string | null; category: string; field_values?: unknown },
+  configs?: FieldConfig[],
+): string {
   const text = item.description?.trim();
-  return text ? text : categoryLabel(item.category, configs);
+  if (text) return text;
+  // A meal with no description reads "Meals (Lunch)" once the Meal choice is filled in. — 2026-12-26
+  const values = item.field_values as Record<string, unknown> | null | undefined;
+  const meal = typeof values?.meal_type === 'string' ? values.meal_type : '';
+  const label = categoryLabel(item.category, configs);
+  return meal ? `${label} (${meal})` : label;
 }
 
 /**

@@ -3179,3 +3179,26 @@ end-on-or-after-start check the billing form already had.
 boot) up to a year ahead. Append-only with `skipDuplicates`; refuses (logs) when the shape in force would
 not start the day after the last stored period, so it never creates a gap or overlap. Moving periods stays
 the guarded Regenerate. No migration. Verified LOCAL (see the gate run in the commit).
+
+## Weekly mileage sheet + receipts PDF + Lunch/Dinner on meals (2026-12-26)
+
+**Request:** a team member sent "Mileage ERP sample sheet.xlsx" (Trips: one row per rep per day with from/to,
+trip type, claim km, mileage, lunch, dinner, gas, hotel, other, day total, status, manager notes; Week Summary
+per agent) and asked for the expense export in that shape, with the receipts attached.
+**Built:**
+- `expense-workbook.logic.ts` (pure, spec'd against the sample: Redwave33's week gives 712.12 km, $320.44
+  mileage, $270 meals, $590.44 total). Claim KM = `billable_km`, Mileage = the km log's `computed_amount`,
+  other money = the frozen `amount_cad`; a foreign item not yet converted is left out of the money and named in
+  the notes. "As written" = a km log whose stops have no coordinates (typed distance).
+- `ExpenseWorkbookService`: `POST /v1/expense-exports/workbook` (.xlsx via exceljs, Trips + Week Summary) and
+  `POST /v1/expense-exports/receipts` (one PDF via pdf-lib: cover + one captioned page per receipt image, or
+  each page of a receipt PDF scaled onto a captioned page; an unreadable receipt keeps a placeholder page so
+  numbering holds; max 300 → 422; storage off → 503). Both use the new `ExpensesService.filterWhere` (the list's
+  scoped WHERE, now shared by list + validation summary), exclude personal items, write an `expense_exports`
+  row and audit (the receipts file as a download). Manager Notes come from the latest non-empty review note in
+  `audit_log` (notes were never stored on the item).
+- Meals gained a required `meal_type` select (Lunch / Dinner / Lunch and dinner / Other), appended to
+  existing databases by the bootstrap merge on `prisma:seed`. Older and combined meals go to "Meals (other) $".
+- FE: two items in the Expenses Export menu (`ExportMenu.extraItems`), gated on `expenses:export`; a meal with
+  no description reads "Meals (Lunch)".
+**Not in the app, so not in the file:** the sheet's "On hold" / "Held - next week" statuses. No migration.
