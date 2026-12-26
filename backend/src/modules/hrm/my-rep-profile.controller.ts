@@ -57,6 +57,16 @@ export class MyRepProfileController {
     return this.equipment.list(ownRepId(user));
   }
 
+  @Get('equipment/:equipmentId/file-url')
+  @ApiOperation({
+    summary: "Open my asset's photo or PDF",
+    description: 'A short-TTL signed URL. Only an asset issued to the caller’s own rep resolves (else 404).',
+  })
+  @ApiOkResponse({ type: FileUrlResponse })
+  myEquipmentFileUrl(@CurrentUser() user: AuthUser, @Param('equipmentId', ParseUUIDPipe) equipmentId: string) {
+    return this.equipment.fileUrl(equipmentId, ownRepId(user));
+  }
+
   @Get('documents')
   @ApiOperation({ summary: 'My documents (read-only list)' })
   @ApiOkResponse({ type: RepDocumentResponse, isArray: true })

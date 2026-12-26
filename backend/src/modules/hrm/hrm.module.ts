@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { StorageModule } from '../../common/storage/storage.module';
+import { FilesModule } from '../files/files.module';
 import { RepsController } from './reps.controller';
 import { EquipmentController } from './equipment.controller';
 import { MyRepProfileController } from './my-rep-profile.controller';
@@ -12,7 +13,7 @@ import { RepPhotosService } from './rep-photos.service';
 import { BirthdayService } from './birthday.service';
 
 @Module({
-  imports: [StorageModule],
+  imports: [StorageModule, FilesModule],
   controllers: [RepsController, EquipmentController, MyRepProfileController],
   providers: [
     RepsService,

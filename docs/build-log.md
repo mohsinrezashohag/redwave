@@ -3351,3 +3351,22 @@ because many methods return the raw sale and a new one could forget. Other modul
 columns (search, dashboards, chatbot) or are admin-only (pay runs, imports, hidden clawbacks). The form shows a
 locked "Hidden" phone field to non-admins and never sends it; the sale page reads "Hidden (admins only)".
 Tests: `private-contact.spec.ts`, the PC ID create rule, `sale-edit.logic` PC ID diff.
+
+## Rep assets: attached file, edit, Recently deleted (2026-12-27)
+
+**Team request:** "need view and option like documents" on the rep Assets tab, and the same information on the
+rep's own profile. Decisions (owner): each asset may carry an optional photo or PDF that opens in the same preview
+window as documents and can be replaced; delete works like documents (Recently deleted for 30 days, restorable by
+Admin / Super Admin, then removed for good). **Migration `20261227200000_rep_equipment_file_bin`:**
+`rep_equipment.file_path`, `deleted_at`, `deleted_by` (FK users) + index `(rep_id, deleted_at)`. **Backend:** a
+new upload purpose `asset` (JPG/PNG/PDF) on `POST /v1/files`; `RepEquipmentService` claims the path on assign /
+edit, frees the replaced object after the save, never returns the path (`toEquipmentView` → `has_file`), filters
+`deleted_at: null` on every live read, and gains `fileUrl` (signed URL; the rep's own route restricts to their
+rep), `remove`, `listDeleted`, `restore` (409 after 30 days, reusing `rep-documents.logic`). `PATCH
+/v1/equipment/:id` now also edits the details and the file. `RepDocumentPurgeService.purgeExpiredEquipment` runs
+in the same nightly job and the `documents:purge` script (object first, then the row). **Frontend:**
+`RepEquipmentPanel` has icon actions (View, Edit, Attach / Replace file, Mark returned, Withhold deposit, Delete;
+the kebab takes over past four), a File column, an Assign / Edit modal with an optional file, and a Recently
+deleted section; the rep's My Account Assets card shows View for their own assets. Tests: 7 new in
+`rep-equipment.service.spec.ts`. Gate: backend 1520 tests, typecheck, lint, build; contract export + gen:api;
+frontend build, lint, stylelint, 238 tests.

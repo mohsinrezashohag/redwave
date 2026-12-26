@@ -11,7 +11,7 @@ import { getCsrfToken } from '../../auth/session';
 import { ApiError } from '../api/apiError';
 
 export type StoredFile = components['schemas']['StoredFileResponse'];
-export type FilePurpose = 'receipt' | 'document' | 'avatar';
+export type FilePurpose = 'receipt' | 'document' | 'avatar' | 'asset';
 
 export interface UploadOptions {
   file: File;
