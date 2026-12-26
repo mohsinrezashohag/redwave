@@ -1,7 +1,8 @@
 import {
   WorkbookItem,
-  buildTripRows,
+  buildWorkbook,
   buildWeekSummary,
+  categoryCell,
   mealBucket,
   mondayOf,
   orderItems,
@@ -18,12 +19,14 @@ const base = (over: Partial<WorkbookItem>): WorkbookItem => ({
   expenseDate: '2026-12-15',
   category: 'other',
   categoryLabel: 'Other',
+  description: '',
   amountCad: '0.00',
   amount: '0.00',
   currency: 'CAD',
   status: 'approved',
   fieldValues: null,
   hasReceipt: false,
+  receiptRequired: true,
   km: null,
   note: null,
   ...over,
@@ -63,10 +66,10 @@ function sampleWeek(): WorkbookItem[] {
 }
 
 describe('expense workbook — Trips', () => {
-  it('rebuilds the sample sheet: one row per day, with from/to, mileage and meals', () => {
-    const rows = buildTripRows(sampleWeek());
-    expect(rows).toHaveLength(6);
-    expect(rows[0]).toMatchObject({
+  it('rebuilds the sample sheet: one row per km claim, with from/to and mileage', () => {
+    const { trips, tripTotals } = buildWorkbook(sampleWeek());
+    expect(trips).toHaveLength(6);
+    expect(trips[0]).toMatchObject({
       weekStart: '2026-12-14',
       date: '2026-12-15',
       agentId: 'Redwave33',
@@ -76,44 +79,52 @@ describe('expense workbook — Trips', () => {
       tripType: 'Single',
       claimKm: '286.64',
       mileage: '128.99',
-      lunch: '15.00',
-      dinner: '30.00',
-      dayTotal: '173.99',
       status: 'Approved',
-      receipts: 'R1, R2',
+      receipt: null,
     });
-    expect(rows[1]).toMatchObject({ tripType: 'Round', dayTotal: '60.76' });
+    expect(trips[1].tripType).toBe('Round');
+    expect(tripTotals).toEqual({ claimKm: '712.12', mileage: '320.44' });
   });
 
   it('reads a hand-typed distance as "As written"', () => {
-    const [row] = buildTripRows([km('2026-12-17', '198.00', '89.10', 'single', [stop('Office', '0', '0'), stop('Brandon', '0', '0')])]);
-    expect(row.tripType).toBe('As written');
-    expect(row.from).toBe('Office');
+    const { trips } = buildWorkbook([km('2026-12-17', '198.00', '89.10', 'single', [stop('Office', '0', '0'), stop('Brandon', '0', '0')])]);
+    expect(trips[0]).toMatchObject({ tripType: 'As written', from: 'Office', to: 'Brandon' });
+  });
+});
+
+describe('expense workbook — Expenses', () => {
+  it('lists each meal as Lunch or Dinner with its receipt number', () => {
+    const { expenses, expenseTotal } = buildWorkbook(sampleWeek());
+    expect(expenses).toHaveLength(12);
+    expect(expenses[0]).toMatchObject({ category: 'Lunch', description: 'Lunch', amount: '15.00', receipt: 'R1', receiptStatus: 'Attached' });
+    expect(expenses[1]).toMatchObject({ category: 'Dinner', receipt: 'R2' });
+    expect(expenseTotal).toBe('270.00');
   });
 
-  it('puts older and combined meals in "Meals (other)", never guessing lunch or dinner', () => {
-    const rows = buildTripRows([meal('2026-12-15', null, '20.00'), meal('2026-12-15', 'Lunch and dinner', '40.00')]);
-    expect(rows[0]).toMatchObject({ lunch: '0.00', dinner: '0.00', mealsOther: '60.00', dayTotal: '60.00' });
-  });
-
-  it('leaves an unconverted foreign amount out of the money and says so', () => {
-    const rows = buildTripRows([base({ category: 'hotel', categoryLabel: 'Hotel', amountCad: null, amount: '120.00', currency: 'USD' })]);
-    expect(rows[0].hotel).toBe('0.00');
-    expect(rows[0].notes).toContain('USD 120.00');
-  });
-
-  it('marks a day with different statuses as Mixed and keeps the review notes', () => {
-    const rows = buildTripRows([
-      base({ category: 'gas', amountCad: '50.00', status: 'approved' }),
-      base({ category: 'hotel', amountCad: '90.00', status: 'sent_back', note: 'Add the hotel folio' }),
+  it('says whether a missing receipt matters', () => {
+    const { expenses } = buildWorkbook([
+      base({ category: 'gas', categoryLabel: 'Gas', amountCad: '50.00', description: 'Fill-up' }),
+      meal('2026-12-15', null, '20.00', false),
     ]);
-    expect(rows[0]).toMatchObject({ status: 'Mixed', notes: 'Add the hotel folio', gas: '50.00', other: '0.00', hotel: '90.00' });
+    const byCat = Object.fromEntries(expenses.map((e) => [e.category, e]));
+    expect(byCat.Gas).toMatchObject({ receiptStatus: 'Missing', description: 'Fill-up' });
+    expect(byCat.Meals.receiptStatus).toBe('Missing');
+    const relaxed = buildWorkbook([{ ...meal('2026-12-15', 'Lunch', '15.00', false), receiptRequired: false }]);
+    expect(relaxed.expenses[0].receiptStatus).toBe('Not required');
+  });
+
+  it('shows 0.00 for an unconverted foreign amount and says why, never a guess', () => {
+    const { expenses, expenseTotal } = buildWorkbook([
+      base({ category: 'hotel', categoryLabel: 'Hotel', amountCad: null, amount: '120.00', currency: 'USD', note: 'Add the folio' }),
+    ]);
+    expect(expenses[0]).toMatchObject({ amount: '0.00', notes: 'USD 120.00, not converted to CAD yet; Add the folio' });
+    expect(expenseTotal).toBe('0.00');
   });
 });
 
 describe('expense workbook — Week Summary', () => {
-  it('matches the sample totals for Redwave33', () => {
-    const [block] = buildWeekSummary(buildTripRows(sampleWeek()));
+  it('matches the sample totals for Redwave33, with 0.00 in the empty columns', () => {
+    const [block] = buildWeekSummary(sampleWeek());
     expect(block).toMatchObject({ weekStart: '2026-12-14', client: 'RF' });
     expect(block.rows[0]).toEqual({
       agentId: 'Redwave33',
@@ -121,7 +132,9 @@ describe('expense workbook — Week Summary', () => {
       claimKm: '712.12',
       mileage: '320.44',
       meals: '270.00',
-      gasHotelOther: '0.00',
+      hotel: '0.00',
+      gas: '0.00',
+      other: '0.00',
       total: '590.44',
     });
     expect(block.total.total).toBe('590.44');
@@ -130,13 +143,13 @@ describe('expense workbook — Week Summary', () => {
   it('splits by week and client, with a total per block', () => {
     const items = [
       base({ category: 'gas', amountCad: '40.00', expenseDate: '2026-12-15' }),
-      base({ category: 'gas', amountCad: '25.00', expenseDate: '2026-12-21' }),
+      base({ category: 'hotel', amountCad: '25.00', expenseDate: '2026-12-21' }),
       base({ category: 'gas', amountCad: '10.00', expenseDate: '2026-12-15', ownerKey: 'rep-53', agentId: 'Redwave53', agentName: 'Mahamud Hasan Asif' }),
     ];
-    const blocks = buildWeekSummary(buildTripRows(items));
-    expect(blocks.map((b) => [b.weekStart, b.total.total])).toEqual([
-      ['2026-12-14', '50.00'],
-      ['2026-12-21', '25.00'],
+    const blocks = buildWeekSummary(items);
+    expect(blocks.map((b) => [b.weekStart, b.total.gas, b.total.hotel, b.total.total])).toEqual([
+      ['2026-12-14', '50.00', '0.00', '50.00'],
+      ['2026-12-21', '0.00', '25.00', '25.00'],
     ]);
   });
 });
@@ -146,6 +159,12 @@ describe('expense workbook — helpers', () => {
     expect(mondayOf('2026-12-14')).toBe('2026-12-14');
     expect(mondayOf('2026-12-20')).toBe('2026-12-14');
     expect(mondayOf('2026-12-21')).toBe('2026-12-21');
+  });
+
+  it('names a meal by its choice, and older meals by the category', () => {
+    expect(categoryCell(meal('2026-12-15', 'Lunch and dinner', '40.00'))).toBe('Lunch and dinner');
+    expect(categoryCell(meal('2026-12-15', 'Other', '9.00'))).toBe('Meals');
+    expect(categoryCell(meal('2026-12-15', null, '9.00'))).toBe('Meals');
   });
 
   it('buckets meals by the Meal choice', () => {

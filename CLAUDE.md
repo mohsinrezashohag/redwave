@@ -654,13 +654,15 @@ forbids.
   ships with both relaxed. **Absent config means REQUIRED**, so a new category never silently stops
   asking, and relaxing either one never relaxes the **money**: a missing amount is still a blocking
   Alert and the soft cap still warns. A blank description displays as the category label.
-  **Server-built expense files (2026-12-26):** `POST /v1/expense-exports/workbook` (the team's weekly mileage
-  sheet: Trips one row per person per day with from/to, claim km = `billable_km`, mileage, Lunch / Dinner /
-  Meals (other) by the meals `meal_type` field, gas, hotel, other, notes from the latest review note in the audit
-  log; plus Week Summary) and `POST /v1/expense-exports/receipts` (every receipt in one PDF, numbered R1, R2...
-  in the same order as the workbook's Receipts column, max 300) both take the list filters through
-  `ExpensesService.filterWhere` (same scope as the screen) and leave personal items out. Pure layout in
-  `expense-workbook.logic.ts`.
+  **Server-built expense files (2026-12-26, reshaped 2026-12-27):** `POST /v1/expense-exports/workbook` (the
+  team's weekly expense sheet: Trips one row per km claim with from/to, claim km = `billable_km`, mileage;
+  Expenses one row per other item, meals named Lunch / Dinner by the `meal_type` field, with Receipt Status;
+  Week Summary per week + client with Meals / Hotel / Gas / Other, every empty amount 0.00; notes from the latest
+  review note in the audit log) and `POST /v1/expense-exports/receipts` (every receipt in one PDF, numbered R1,
+  R2... in the workbook's order, max 300) both take the list filters through `ExpensesService.filterWhere`
+  (same scope as the screen) and leave personal items out. Pure layout in `expense-workbook.logic.ts`. **A
+  receipt link in a file goes to the app (`/expenses/:id?receipt=1`, built with `appLink`), never a signed
+  storage URL**: it never expires and the reader must sign in, so the file leaks nothing.
 - **Effective-dated config is APPEND-A-NEW-FUTURE-ROW** (#10). **Rates start on ANY date (2026-12-25)**: every rate form (billing, rep, product, product type, km) takes a plain `DatePicker` (today or later), not a pay period, because a commission report prices each sale by the rate in force on its own sale date. The UI shows a read-only
   current/pending/past table plus an "add rate" form; a future row supersedes the scope's pending
   row and bounds the current one **server-side**. Only **pending** rows may be edited or deleted.

@@ -18,6 +18,7 @@ function item(over: Record<string, unknown> = {}) {
     rep_id: 'rep-1',
     submitted_by: 'user-1',
     category: 'meals',
+    description: '',
     expense_date: new Date('2026-12-15T00:00:00.000Z'),
     amount: D('15.00'),
     amount_cad: D('15.00'),
@@ -36,7 +37,7 @@ function item(over: Record<string, unknown> = {}) {
 function harness(items: ReturnType<typeof item>[], download: (path: string) => Buffer | null = () => PNG_1PX) {
   const prisma = {
     expenseItem: { findMany: jest.fn().mockResolvedValue(items) },
-    expenseFieldConfig: { findMany: jest.fn().mockResolvedValue([{ category_key: 'meals', label: 'Meals' }, { category_key: 'km', label: 'Kilometres' }]) },
+    expenseFieldConfig: { findMany: jest.fn().mockResolvedValue([{ category_key: 'meals', label: 'Meals', requires_receipt: true }, { category_key: 'km', label: 'Kilometres', requires_receipt: false }]) },
     auditLog: {
       findMany: jest.fn().mockResolvedValue([{ entity_id: items[0]?.id, after_json: { note: 'Keep the itemized bill' } }]),
     },
@@ -69,7 +70,8 @@ describe('ExpenseWorkbookService.workbook', () => {
         ],
       },
     });
-    const h = harness([km, item()]);
+    const items = [km, item()];
+    const h = harness(items);
     const file = await h.service.workbook({ from: '2026-12-14', to: '2026-12-20' }, user);
 
     expect(h.expenses.filterWhere).toHaveBeenCalledWith({ from: '2026-12-14', to: '2026-12-20' }, user);
@@ -79,17 +81,32 @@ describe('ExpenseWorkbookService.workbook', () => {
 
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(file.bytes as unknown as ArrayBuffer);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['Trips', 'Expenses', 'Week Summary', 'Dropdown options']);
+
     const trips = wb.getWorksheet('Trips')!;
     expect(trips.getRow(1).getCell(6).value).toBe('From');
-    const row = trips.getRow(2);
-    expect(row.getCell(3).value).toBe('Redwave33');
-    expect(row.getCell(6).value).toBe('100 Innovation Dr, Winnipeg');
-    expect(row.getCell(9).value).toBe(286.64);
-    expect(row.getCell(11).value).toBe(15);
-    expect(row.getCell(17).value).toBe(143.99);
-    expect(row.getCell(19).value).toBe('Keep the itemized bill');
-    expect(row.getCell(20).value).toBe('R1');
-    expect(wb.getWorksheet('Week Summary')).toBeDefined();
+    const trip = trips.getRow(2);
+    expect(trip.getCell(3).value).toBe('Redwave33');
+    expect(trip.getCell(6).value).toBe('100 Innovation Dr, Winnipeg');
+    expect(trip.getCell(9).value).toBe(286.64);
+    expect(trip.getCell(10).value).toBe(128.99);
+    expect(trip.getCell(12).value).toBe('Keep the itemized bill');
+    expect(trips.getRow(3).getCell(8).value).toBe('TOTAL');
+    expect(trips.getRow(3).getCell(10).value).toMatchObject({ formula: 'SUM(J2:J2)', result: 128.99 });
+
+    const exp = wb.getWorksheet('Expenses')!;
+    const meal = exp.getRow(2);
+    expect(meal.getCell(6).value).toBe('Lunch');
+    expect(meal.getCell(8).value).toBe(15);
+    expect(meal.getCell(9).value).toEqual({
+      text: 'View receipt (R1)',
+      hyperlink: `http://localhost:5173/expenses/${items[1].id}?receipt=1`,
+    });
+    expect(meal.getCell(10).value).toBe('Attached');
+
+    const summary = wb.getWorksheet('Week Summary')!;
+    const agent = summary.getRow(5);
+    expect(agent.values).toEqual([undefined, 'Redwave33', 'Muhammad Mustansar Javed', 286.64, 128.99, 15, 0, 0, 0, 143.99]);
 
     expect(h.prisma.expenseExport.create).toHaveBeenCalled();
     expect(h.audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'export', entityId: 'export-1' }));
