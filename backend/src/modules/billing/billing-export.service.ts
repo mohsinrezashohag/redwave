@@ -10,6 +10,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../common/audit/audit.service';
 import { StorageService } from '../../common/storage/storage.service';
+import { ExportLayoutService } from '../../common/export/export-layout.service';
 import { statementNo, invoiceNo, expenseDocNo } from './doc-number';
 import { StatementExcelRenderer, StatementForExport } from './renderers/statement-excel.renderer';
 import { InvoicePdfRenderer, InvoiceForExport } from './renderers/invoice-pdf.renderer';
@@ -54,6 +55,7 @@ export class BillingExportService {
     private readonly pdf: InvoicePdfRenderer,
     private readonly qb: QuickbooksCsvRenderer,
     private readonly expensePdf: ExpenseDocPdfRenderer,
+    private readonly layouts: ExportLayoutService,
   ) {}
 
   // ── Render (from the frozen record) ─────────────────────────────────────────────────────────────
@@ -184,6 +186,8 @@ export class BillingExportService {
         line_total: l.line_total.toString(),
       })),
       total_amount: s.total_amount.toString(),
+      // The layout FROZEN on the statement at issue (#2); a statement issued under the default carries null.
+      layout: await this.layouts.resolveFrozen('statement', s.export_layout_id),
     };
   }
 

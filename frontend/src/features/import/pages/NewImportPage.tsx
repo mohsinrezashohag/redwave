@@ -14,6 +14,7 @@ import { AccessDenied } from '../../dashboards/components/AccessDenied';
 import { useClients } from '../../clients/api/useClients';
 import { usePreviewImport, useStageImport } from '../api/useImportMutations';
 import { useImportMappings } from '../api/useImports';
+import { mappingsForKind } from '../mappings.logic';
 import { StepIndicator } from '../components/StepIndicator';
 import { PreviewPanel } from '../components/PreviewPanel';
 import { KINDS } from '../import.types';
@@ -50,7 +51,8 @@ export default function NewImportPage() {
   const required = useMemo(() => (template ? requiredColumns(template) : []), [template]);
   const clientsQ = useClients('active', canCreate && canViewClients && kindDef.needsClient);
   const mappingsQ = useImportMappings(kindDef.source_type, canCreate);
-  const mappings = (mappingsQ.data ?? []).filter((m) => m.source_type === kindDef.source_type);
+  // Only mappings that belong to THIS import type (several types share one source). — mappings.logic
+  const mappings = mappingsForKind(mappingsQ.data ?? [], kindDef);
 
   if (!canCreate) {
     return <AccessDenied message="Starting an import requires the import create permission." />;

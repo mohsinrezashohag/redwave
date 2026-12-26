@@ -3241,3 +3241,51 @@ the chosen dates, else a generic "expense sheet".
   (server `sheetFilename` mirrors `exportFilename`); receipts `redwave-expense-receipts-...`.
 **Behaviour change:** the ungrouped export no longer lists personal items or the Tags column (the sheet is the
 reimbursement view, EXP-012).
+
+## The expense sheet on ONE sheet (2026-12-27)
+
+**Request:** no tabs. Everything (mileage, meals, hotel, gas, totals) on one organised sheet.
+**Built (no migration, no endpoint change):** `buildLedger` (pure) replaces the three-tab builders: week →
+person → one line per expense, sorted week, person, date, category (the receipts PDF shares the order, so R-numbers
+still match). Each line's amount sits in its own column (KM, Mileage, Lunch, Dinner, Meals, Hotel, Gas, Other,
+Total), the rest 0.00. Excel: navy week band, light person band, lines, a person subtotal, a week total, a grand
+total; totals are `SUBTOTAL(9, …)` (nested subtotals are skipped, so the week and grand totals never double count)
+carrying the server's Decimal totals as cached values; outline levels (band + lines 2, person subtotal 1, week rows
+0) make Excel's 1 2 3 buttons collapse to the totals, which replaces the Week Summary tab; zeros print grey
+(`[Color16]`); dropdowns are inline lists, so there is no hidden lists sheet; landscape, fit to one page wide,
+header repeated. PDF mirrors it (the date column drops the year, the week band carries it; Details = the route
+for a trip, else the description, plus any manager note). CSV = the same lines flat with a TOTAL row.
+**Bug fixed:** an unapproved CAD item exported 0.00 with "not converted to CAD yet", because `amount_cad` is
+frozen only at approval. A CAD amount needs no conversion, so the item's own amount is used; a foreign one still
+reads 0.00 and now says "converted to CAD when approved".
+
+## Export layouts actually work (2026-12-27)
+
+**Report:** on Administration → Export layouts the edit option did nothing, and a saved arrangement seemed lost.
+**Causes:** (1) the Saved layouts table had no row actions, so a layout could never be opened again; (2) the
+editor always started from the built-in default, so after saving it looked as if the order had not been kept;
+(3) there was no way to put a layout in use or take it out of use, and several could be "Active" at once;
+(4) statement exports never read a layout at all (`resolveFrozen` was unused); (5) Sales and Expenses were
+offered but no export applies a layout for them, so saving one changed nothing. The move up / down code was fine.
+**Fix:** backend `revise` (PUT, a new version, the old row untouched), `activate`, one-in-use per scope inside a
+tx on save / revise / activate, `created_at` on the response, `applied` on the registry, and the statement export
+now passes its frozen layout to the renderer. Frontend: the editor opens on the layout in use (else the default)
+once per report choice, never on a refetch; it says what it holds; the table shows the report name, the saved
+date, In use / Not in use, and Edit · Use this layout · Stop using; when editing, Save changes or Save as a new
+layout. Only applied reports are listed. No migration. Tests: export-layout service spec (save switches the
+scope off, revise creates a new version and is refused when invalid, activate, 404s, applied flags).
+
+## Saved import mappings can be renamed, updated and deleted (2026-12-27)
+
+**Found by** an app-wide sweep for half-built controls after the Export layouts fix. A mapping could only be
+created: "Save mapping" always added a new record, so the picker on New import only grew, duplicates included,
+and nothing listed mappings. `PATCH`/`DELETE /v1/import-mappings/:id` existed but no screen called them, and
+DELETE would have been a masked 500 for any mapping a batch had used (the `import_batches.field_mapping_id` FK).
+A mapping saved for one migration type (Reps) was also offered for every other one (Clients...), because
+mappings are stored per source and every master-data migration shares `master_migration`.
+**Fix (no migration):** names unique per source + client (409 + `existing_id`); update audits before/after;
+delete unlinks batches then deletes in one tx; the list carries `batch_count`. Frontend: a Saved mappings card
+on the import home (Used for, Client, Columns, Imports, Rename / Delete), "Replace it?" on a name clash, "Update
+<name>" on a batch staged with a mapping, the query key now includes the source, and `mappings.logic` offers a
+mapping only for import types whose template has all its fields (a mapping that fits none is offered for all
+types of its source, never hidden). Tests: `import-mappings.spec.ts` (9), `mappings.logic.test.ts` (3).

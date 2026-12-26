@@ -41,3 +41,18 @@ export class SaveExportLayoutDto {
   @Type(() => ExportLayoutColumnDto)
   columns!: ExportLayoutColumnDto[];
 }
+
+/** Edit a saved layout: a new name and column list. The report and client scope stay the layout's own. */
+export class ReviseExportLayoutDto {
+  @ApiProperty({ example: 'Payroll with address second' })
+  @IsString()
+  @MaxLength(120)
+  name!: string;
+
+  @ApiProperty({ type: [ExportLayoutColumnDto], description: 'Ordered columns.' })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => ExportLayoutColumnDto)
+  columns!: ExportLayoutColumnDto[];
+}

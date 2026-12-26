@@ -289,4 +289,7 @@ export class ImportFieldMappingResponse {
 
   @ApiProperty()
   created_by!: string;
+
+  @ApiProperty({ description: 'How many import batches were staged with this mapping.' })
+  batch_count!: number;
 }

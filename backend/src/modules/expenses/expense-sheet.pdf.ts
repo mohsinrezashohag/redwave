@@ -1,13 +1,14 @@
 /**
- * expense-sheet.pdf — the expense sheet as a PDF (2026-12-27): the same three sections as the Excel (Trips,
- * Expenses, Week Summary) as landscape tables, each receipt a clickable link into the app.
+ * expense-sheet.pdf — the expense sheet as a PDF (2026-12-27): the same layout as the one-sheet Excel (week
+ * band → person band → a line per expense → person subtotal → week total → grand total) on landscape pages,
+ * each receipt a clickable link into the app.
  *
- * Inputs: the pure `WorkbookSheets` (money already summed server-side, #1) + a link builder. Output: PDF
+ * Inputs: the pure `Ledger` (money already summed server-side, #1) + a link builder. Output: PDF
  * bytes. No DB, no clock (the caller passes the generated date). Standard fonts carry Latin-1 only, so every
  * string passes through `pdfSafe`.
  */
 import { PDFDocument, PDFFont, PDFPage, PDFString, StandardFonts, rgb } from 'pdf-lib';
-import { RowBase, SummaryRow, WorkbookSheets } from './expense-workbook.logic';
+import { AmountKey, Amounts, Ledger, LedgerLine } from './expense-workbook.logic';
 
 const PAGE_W = 792; // US Letter, landscape
 const PAGE_H = 612;
@@ -18,7 +19,11 @@ const INK = rgb(0.12, 0.14, 0.18);
 const MUTED = rgb(0.42, 0.45, 0.5);
 const LINK = rgb(0.11, 0.3, 0.85);
 const HEADER_BG = rgb(0.91, 0.93, 0.95);
-const TOTAL_BG = rgb(0.95, 0.96, 0.97);
+const NAVY = rgb(0.12, 0.23, 0.37);
+const WHITE = rgb(1, 1, 1);
+const PERSON_BG = rgb(0.945, 0.957, 0.973);
+const SUBTOTAL_BG = rgb(0.965, 0.969, 0.976);
+const WEEK_BG = rgb(0.867, 0.89, 0.925);
 const RULE = rgb(0.8, 0.82, 0.85);
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -95,7 +100,7 @@ class Writer {
     this.y -= h;
   }
 
-  private fitText(t: string, width: number, font: PDFFont): string {
+  fitText(t: string, width: number, font: PDFFont): string {
     const safe = pdfSafe(t);
     const max = width - 6;
     if (font.widthOfTextAtSize(safe, SIZE) <= max) return safe;
@@ -115,7 +120,11 @@ class Writer {
     });
   }
 
-  private drawCells<R>(columns: Column<R>[], cells: (col: Column<R>, i: number) => Cell & { url?: string | null }): void {
+  private drawCells<R>(
+    columns: Column<R>[],
+    cells: (col: Column<R>, i: number) => Cell & { url?: string | null },
+    color = INK,
+  ): void {
     let x = MARGIN;
     columns.forEach((col, i) => {
       const cell = cells(col, i);
@@ -124,7 +133,7 @@ class Writer {
       const w = font.widthOfTextAtSize(t, SIZE);
       const tx = col.align === 'right' ? x + col.width - 3 - w : x + 3;
       const ty = this.y - ROW_H + 4.5;
-      this.page.drawText(t, { x: tx, y: ty, size: SIZE, font, color: cell.url ? LINK : INK });
+      this.page.drawText(t, { x: tx, y: ty, size: SIZE, font, color: cell.url ? LINK : color });
       if (cell.url && t) {
         this.page.drawLine({ start: { x: tx, y: ty - 1 }, end: { x: tx + w, y: ty - 1 }, thickness: 0.5, color: LINK });
         this.link(tx, ty - 2, w, SIZE + 3, cell.url);
@@ -146,38 +155,76 @@ class Writer {
     this.page.node.addAnnot(annot);
   }
 
-  /** A table: header row (repeated on each new page), the rows, and an optional bold total row. */
-  table<R>(columns: Column<R>[], rows: R[], total?: Cell[]): void {
-    const header = () => {
-      this.rowBox(HEADER_BG);
-      this.drawCells(columns, (c) => ({ text: c.header, bold: true }));
-      this.y -= ROW_H;
-    };
-    this.ensure(ROW_H * 2);
-    header();
-    for (const r of rows) {
-      if (this.ensure(ROW_H)) header();
-      this.rowBox();
-      this.drawCells(columns, (c) => ({ text: c.value(r), url: c.link?.(r) ?? null }));
-      this.y -= ROW_H;
-    }
-    if (total) {
-      if (this.ensure(ROW_H)) header();
-      this.rowBox(TOTAL_BG);
-      this.drawCells(columns, (_c, i) => ({ ...total[i], bold: true }));
-      this.y -= ROW_H;
-    }
+  private columns: Column<never>[] | null = null;
+
+  /** The column header; repeated at the top of every new page from here on. */
+  header<R>(columns: Column<R>[]): void {
+    this.columns = columns as Column<never>[];
+    this.drawHeader();
+  }
+
+  private drawHeader(): void {
+    if (!this.columns) return;
+    this.rowBox(HEADER_BG);
+    this.drawCells(this.columns, (c) => ({ text: c.header, bold: true }));
+    this.y -= ROW_H;
+  }
+
+  /** Room for `h` more points; a new page repeats the column header. */
+  private room(h: number): void {
+    if (this.ensure(h)) this.drawHeader();
+  }
+
+  /** A full-width band (a week or a person), kept with `keepWith` points of what follows. */
+  band<R>(_columns: Column<R>[], text: string, bg: ReturnType<typeof rgb>, color: ReturnType<typeof rgb>, keepWith = 0): void {
+    this.room(ROW_H + keepWith);
+    const width = PAGE_W - 2 * MARGIN;
+    this.page.drawRectangle({ x: MARGIN, y: this.y - ROW_H, width, height: ROW_H, color: bg });
+    this.page.drawText(this.fitText(text, width, this.bold), { x: MARGIN + 3, y: this.y - ROW_H + 4.5, size: SIZE, font: this.bold, color });
+    this.y -= ROW_H;
+  }
+
+  line<R>(columns: Column<R>[], r: R): void {
+    this.room(ROW_H);
+    this.rowBox();
+    this.drawCells(columns, (c) => ({ text: c.value(r), url: c.link?.(r) ?? null }));
+    this.y -= ROW_H;
+  }
+
+  /** A bold totals row; the label spans the lead columns (`labelWidth`). */
+  totals<R>(columns: Column<R>[], cells: Cell[], bg: ReturnType<typeof rgb>, color: ReturnType<typeof rgb>, labelWidth: number): void {
+    this.room(ROW_H);
+    this.rowBox(bg);
+    this.drawCells(columns, (_c, i) => (i === 0 ? { text: '' } : { ...cells[i], bold: true }), color);
+    this.page.drawText(this.fitText(cells[0].text, labelWidth, this.bold), {
+      x: MARGIN + 3,
+      y: this.y - ROW_H + 4.5,
+      size: SIZE,
+      font: this.bold,
+      color,
+    });
+    this.y -= ROW_H;
   }
 }
 
 export interface SheetPdfOptions {
   rangeText: string;
   generatedOn: string;
-  /** The in-app link for a row's receipt, or null when links can't be built. */
-  receiptLink: (row: RowBase) => string | null;
+  /** The in-app link for a line's receipt, or null when links can't be built. */
+  receiptLink: (line: LedgerLine) => string | null;
 }
 
-export async function renderSheetPdf(sheets: WorkbookSheets, opts: SheetPdfOptions): Promise<Uint8Array> {
+/** A line's details cell: the route for a trip, else the description; a manager note follows. */
+function details(l: LedgerLine): string {
+  const base = l.tripType ? `${l.tripType}: ${l.from}${l.to ? ` → ${l.to}` : ''}` : l.description;
+  return l.notes ? `${base}  ·  ${l.notes}` : base;
+}
+
+/**
+ * The expense sheet as a PDF, laid out like the Excel: a band per week, a band per person, a line per expense,
+ * a subtotal per person, a total per week, and a grand total.
+ */
+export async function renderSheetPdf(ledger: Ledger, opts: SheetPdfOptions): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle('Expense sheet');
   pdf.setCreator('Redwave');
@@ -185,102 +232,73 @@ export async function renderSheetPdf(sheets: WorkbookSheets, opts: SheetPdfOptio
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const w = new Writer(pdf, font, bold);
 
-  const receiptCol = <R extends RowBase>(width: number): Column<R> => ({
-    header: 'Receipt',
-    width,
-    value: (r) => (r.receipt ? `View (${r.receipt})` : ''),
-    link: (r) => (r.receipt ? opts.receiptLink(r) : null),
-  });
-  const blank = (n: number): Cell[] => Array.from({ length: n }, () => ({ text: '' }));
-
-  w.text('Expense sheet', 18, { bold: true });
-  w.text(`Dates: ${opts.rangeText.replace(/\d{4}-\d{2}-\d{2}/g, pdfDate)}   ·   Generated ${pdfDate(opts.generatedOn)}   ·   Total $${num(sheets.grandTotal)}`, 9, { color: MUTED });
-  w.text('Click a receipt to open it in Redwave (sign-in required).', 8, { color: MUTED });
-  w.gap(6);
-
-  // Trips
-  w.text(`Trips (${sheets.trips.length})`, 12, { bold: true, keepWith: ROW_H * 3 });
-  if (sheets.trips.length === 0) w.text('No trips in this selection.', 9, { color: MUTED });
-  else
-    w.table<(typeof sheets.trips)[number]>(
-      [
-        { header: 'Date', width: 58, value: (r) => pdfDate(r.date) },
-        { header: 'Agent', width: 130, value: (r) => r.agentName },
-        { header: 'Client', width: 34, value: (r) => r.client },
-        { header: 'From', width: 93, value: (r) => r.from },
-        { header: 'To / Area', width: 93, value: (r) => r.to },
-        { header: 'Trip', width: 46, value: (r) => r.tripType },
-        { header: 'Claim KM', width: 48, value: (r) => num(r.claimKm), align: 'right' },
-        { header: 'Mileage $', width: 50, value: (r) => num(r.mileage), align: 'right' },
-        { header: 'Status', width: 52, value: (r) => r.status },
-        receiptCol(50),
-        { header: 'Notes', width: 66, value: (r) => r.notes },
-      ],
-      sheets.trips,
-      [
-        ...blank(5),
-        { text: 'TOTAL' },
-        { text: num(sheets.tripTotals.claimKm) },
-        { text: num(sheets.tripTotals.mileage) },
-        ...blank(3),
-      ],
-    );
-  w.gap(12);
-
-  // Expenses
-  w.text(`Expenses (${sheets.expenses.length})`, 12, { bold: true, keepWith: ROW_H * 3 });
-  if (sheets.expenses.length === 0) w.text('No other expenses in this selection.', 9, { color: MUTED });
-  else
-    w.table<(typeof sheets.expenses)[number]>(
-      [
-        { header: 'Date', width: 58, value: (r) => pdfDate(r.date) },
-        { header: 'Agent', width: 130, value: (r) => r.agentName },
-        { header: 'Client', width: 34, value: (r) => r.client },
-        { header: 'Category', width: 68, value: (r) => r.category },
-        { header: 'Description', width: 124, value: (r) => r.description },
-        { header: 'Amount $', width: 54, value: (r) => num(r.amount), align: 'right' },
-        receiptCol(50),
-        { header: 'Receipt Status', width: 62, value: (r) => r.receiptStatus },
-        { header: 'Status', width: 54, value: (r) => r.status },
-        { header: 'Notes', width: 86, value: (r) => r.notes },
-      ],
-      sheets.expenses,
-      [...blank(4), { text: 'TOTAL' }, { text: num(sheets.expenseTotal) }, ...blank(4)],
-    );
-  w.gap(12);
-
-  // Week Summary
-  w.text('Week Summary', 12, { bold: true, keepWith: ROW_H * 4 + 15 });
-  if (sheets.summary.length === 0) w.text('No expenses in this selection.', 9, { color: MUTED });
-  const money = (k: keyof SummaryRow, header: string, width = 62): Column<SummaryRow> => ({
+  const amount = (k: AmountKey, header: string, width: number): Column<Amounts> => ({
     header,
     width,
-    value: (r) => num(r[k]),
+    value: (a) => num(a[k]),
     align: 'right',
   });
-  for (const block of sheets.summary) {
-    w.text(`Week of ${pdfDate(block.weekStart)}   ·   Client ${block.client || '-'}`, 9, { bold: true, keepWith: ROW_H * 3 });
-    const t = block.total;
-    w.table<SummaryRow>(
-      [
-        { header: 'Agent ID', width: 70, value: (r) => r.agentId },
-        { header: 'Agent Name', width: 160, value: (r) => r.agentName },
-        money('claimKm', 'Claim KM'),
-        money('mileage', 'Mileage $'),
-        money('meals', 'Meals $'),
-        money('hotel', 'Hotel $'),
-        money('gas', 'Gas $'),
-        money('other', 'Other $'),
-        money('total', 'Total $', 76),
-      ],
-      block.rows,
-      [
-        { text: 'TOTAL' },
-        { text: '' },
-        ...[t.claimKm, t.mileage, t.meals, t.hotel, t.gas, t.other, t.total].map((v) => ({ text: num(v) })),
-      ],
-    );
-    w.gap(10);
+  const amountCols: Column<Amounts>[] = [
+    amount('km', 'KM', 40),
+    amount('mileage', 'Mileage $', 44),
+    amount('lunch', 'Lunch $', 40),
+    amount('dinner', 'Dinner $', 42),
+    amount('meals', 'Meals $', 40),
+    amount('hotel', 'Hotel $', 40),
+    amount('gas', 'Gas $', 38),
+    amount('other', 'Other $', 38),
+    amount('total', 'Total $', 46),
+  ];
+  const lead: Column<LedgerLine>[] = [
+    // The week band carries the year, so a line shows the day only.
+    { header: 'Date', width: 36, value: (l) => pdfDate(l.date).replace(/, \d{4}$/, '') },
+    { header: 'Client', width: 32, value: (l) => l.client },
+    { header: 'Type', width: 54, value: (l) => l.type },
+    { header: 'Details', width: 140, value: details },
+  ];
+  const leadWidth = lead.reduce((t, c) => t + c.width, 0);
+  const columns: Column<LedgerLine>[] = [
+    ...lead,
+    ...amountCols.map((c): Column<LedgerLine> => ({ header: c.header, width: c.width, align: c.align, value: (l) => c.value(l.amounts) })),
+    {
+      header: 'Receipt',
+      width: 44,
+      value: (l) => (l.receipt ? `View ${l.receipt}` : l.receiptStatus === 'Missing' ? 'Missing' : ''),
+      link: (l) => (l.receipt ? opts.receiptLink(l) : null),
+    },
+    { header: 'Status', width: 46, value: (l) => l.status },
+  ];
+  const totalCells = (label: string, a: Amounts): Cell[] => [
+    { text: label },
+    ...Array.from({ length: lead.length - 1 }, () => ({ text: '' })),
+    ...amountCols.map((c) => ({ text: c.value(a) })),
+    { text: '' },
+    { text: '' },
+  ];
+
+  w.text('Expense sheet', 18, { bold: true });
+  w.text(`Dates: ${opts.rangeText}   ·   Generated ${pdfDate(opts.generatedOn)}   ·   Grand total $${num(ledger.total.total)}`, 9, {
+    color: MUTED,
+  });
+  w.text('Click a receipt to open it in Redwave (sign-in required).', 8, { color: MUTED });
+  w.gap(4);
+
+  if (ledger.weeks.length === 0) {
+    w.text('No expenses in this selection.', 10, { color: MUTED });
+  } else {
+    w.header(columns);
+    for (const week of ledger.weeks) {
+      const label = `Week of ${pdfDate(week.weekStart)} to ${pdfDate(week.weekEnd)}`;
+      w.band(columns, label.toUpperCase(), NAVY, WHITE, ROW_H * 3);
+      for (const person of week.people) {
+        w.band(columns, person.agentId ? `${person.agentName}  ·  ${person.agentId}` : person.agentName, PERSON_BG, NAVY, ROW_H * 2);
+        for (const l of person.lines) w.line(columns, l);
+        w.totals(columns, totalCells(`${person.agentName} total`, person.total), SUBTOTAL_BG, INK, leadWidth);
+      }
+      w.totals(columns, totalCells(`${label} total`, week.total), WEEK_BG, NAVY, leadWidth);
+      w.gap(6);
+    }
+    w.totals(columns, totalCells('GRAND TOTAL', ledger.total), NAVY, WHITE, leadWidth);
   }
 
   // Footer: page numbers.

@@ -1,21 +1,19 @@
 /**
- * Expense workbook — the weekly expense sheet Redwave keeps by hand, built from the app's items (2026-12-26,
- * reshaped 2026-12-27 to the team's "Mileage ERP sample sheet (Last)").
+ * Expense sheet — the team's weekly expense sheet, built from the app's items (2026-12-26; one sheet since
+ * 2026-12-27).
  *
- * Pure: items in, sheet rows out. No DB, no clock, no I/O. The service loads the scoped items and writes the
- * rows with exceljs; the receipts PDF numbers its receipts with the same `orderItems` + `receiptNumbers`, so a
- * row's receipt number (R1, R2...) always matches the PDF caption.
+ * Pure: items in, a ledger out. No DB, no clock, no I/O. The service writes the ledger as an .xlsx (one sheet,
+ * Excel outline groups), a PDF (the same layout) or a flat CSV. The receipts PDF numbers its receipts with the
+ * same `orderItems` + `receiptNumbers`, so a line's receipt number (R1, R2...) always matches the PDF caption.
  *
- * Layout:
- * - Trips: one row per kilometre claim: from/to, trip type, claim km, mileage, status, manager notes, receipt.
- * - Expenses: one row per other expense (meals, hotel, gas, flight, rental, other): category (Lunch / Dinner
- *   for meals), description, amount, receipt, receipt status, status, manager notes.
- * - Week Summary: per (week, client, person): claim km, mileage, meals, hotel, gas, other, total. An empty
- *   column is 0.00, never blank.
+ * Layout: week (Mon–Sun) → person → one line per expense, sorted by date. Each line puts its amount in its own
+ * column (Mileage, Lunch, Dinner, Meals, Hotel, Gas, Other) and every other money column reads 0.00. A person
+ * ends with a subtotal, a week with a week total, the sheet with a grand total.
  *
- * Money (#1): every amount is a stored server value (the frozen `amount_cad`, or the km log's server-computed
- * amount), summed with Decimal here and handed to the writer as a 2 dp string. A foreign-currency item not yet
- * converted has no CAD amount: its amount reads 0.00 and the notes say why, never a guessed conversion.
+ * Money (#1): every amount is a stored server value, summed with Decimal here and handed to the writer as a
+ * 2 dp string: a km claim's server-computed amount, else the frozen `amount_cad`. A CAD item not yet approved
+ * has no `amount_cad` yet but needs no conversion, so its own amount is used. A foreign item not yet approved
+ * reads 0.00 and says it is converted at approval, never a guessed conversion.
  * Personal (do-not-reimburse) items are filtered out by the caller (EXP-012).
  */
 import { Decimal } from 'decimal.js';
@@ -37,7 +35,7 @@ export interface WorkbookItem {
   category: string;
   categoryLabel: string;
   description: string;
-  /** Frozen CAD amount, or null for a foreign item not converted yet. */
+  /** CAD amount (frozen at approval, or the item's own amount when it is CAD), else null. */
   amountCad: string | null;
   amount: string;
   currency: string;
@@ -56,66 +54,48 @@ export interface WorkbookItem {
   note: string | null;
 }
 
-export interface RowBase {
-  itemId: string;
-  weekStart: string;
-  date: string;
-  agentId: string;
-  agentName: string;
-  client: string;
-  status: string;
-  notes: string;
-  /** Receipt number (R1...) when the item has a receipt, else null. */
-  receipt: string | null;
-  receiptStatus: 'Attached' | 'Missing' | 'Not required';
-  description: string;
-}
+/** The money columns, in sheet order. `km` is a distance, the rest are CAD. */
+export const AMOUNT_KEYS = ['km', 'mileage', 'lunch', 'dinner', 'meals', 'hotel', 'gas', 'other', 'total'] as const;
+export type AmountKey = (typeof AMOUNT_KEYS)[number];
+export type Amounts = Record<AmountKey, string>;
 
-export interface TripRow extends RowBase {
+export interface LedgerLine {
+  itemId: string;
+  date: string;
+  client: string;
+  /** Mileage, Lunch, Dinner, Lunch and dinner, Meals, Hotel, Gas... */
+  type: string;
+  description: string;
   from: string;
   to: string;
   tripType: string;
-  claimKm: string;
-  mileage: string;
+  amounts: Amounts;
+  /** Receipt number (R1...) when the item has a receipt, else null. */
+  receipt: string | null;
+  receiptStatus: 'Attached' | 'Missing' | 'Not required';
+  status: string;
+  notes: string;
 }
 
-export interface ExpenseRow extends RowBase {
-  category: string;
-  amount: string;
-}
-
-/** One line of the single-table (CSV) sheet: trips and expenses together, in the shared order. */
-export type SheetLine = { kind: 'trip'; row: TripRow } | { kind: 'expense'; row: ExpenseRow };
-
-export interface SummaryRow {
+export interface LedgerPerson {
+  ownerKey: string;
   agentId: string;
   agentName: string;
-  claimKm: string;
-  mileage: string;
-  meals: string;
-  hotel: string;
-  gas: string;
-  other: string;
-  total: string;
+  lines: LedgerLine[];
+  total: Amounts;
 }
 
-export interface SummaryBlock {
+export interface LedgerWeek {
   weekStart: string;
-  client: string;
-  rows: SummaryRow[];
-  total: SummaryRow;
+  weekEnd: string;
+  people: LedgerPerson[];
+  total: Amounts;
 }
 
-export interface WorkbookSheets {
-  trips: TripRow[];
-  expenses: ExpenseRow[];
-  summary: SummaryBlock[];
-  /** Trips and expenses together, in the shared order (the CSV is one table). */
-  lines: SheetLine[];
-  tripTotals: { claimKm: string; mileage: string };
-  expenseTotal: string;
-  /** Mileage + every other converted amount. */
-  grandTotal: string;
+export interface Ledger {
+  weeks: LedgerWeek[];
+  total: Amounts;
+  lineCount: number;
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -141,28 +121,33 @@ export function statusLabel(status: string): string {
   return STATUS_LABELS[status] ?? status;
 }
 
+const addDays = (date: string, n: number): string => {
+  const d = new Date(`${date}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
 /** The Monday of a date's week (Mon–Sun, the folder week). Pure UTC date maths on 'YYYY-MM-DD'. */
 export function mondayOf(date: string): string {
   const d = new Date(`${date}T00:00:00.000Z`);
-  const offset = (d.getUTCDay() + 6) % 7; // Monday → 0
-  d.setUTCDate(d.getUTCDate() - offset);
-  return d.toISOString().slice(0, 10);
+  return addDays(date, -((d.getUTCDay() + 6) % 7)); // Monday → 0
 }
 
 function mealChoice(fieldValues: Record<string, unknown> | null): string {
   return typeof fieldValues?.meal_type === 'string' ? fieldValues.meal_type.trim() : '';
 }
 
-/** Which meal bucket a meals item is. Older meals (no choice) and combined meals are "other". */
-export function mealBucket(fieldValues: Record<string, unknown> | null): 'lunch' | 'dinner' | 'other' {
+/** Which meal column a meals item goes to. Older meals (no choice) and combined meals go to "Meals". */
+export function mealBucket(fieldValues: Record<string, unknown> | null): 'lunch' | 'dinner' | 'meals' {
   const v = mealChoice(fieldValues).toLowerCase();
   if (v === 'lunch') return 'lunch';
   if (v === 'dinner') return 'dinner';
-  return 'other';
+  return 'meals';
 }
 
-/** The Category cell on the Expenses sheet: the meal choice for meals (Lunch, Dinner...), else the label. */
-export function categoryCell(item: WorkbookItem): string {
+/** The Type cell: Mileage for a km claim, the meal choice for meals (Lunch, Dinner...), else the label. */
+export function typeCell(item: WorkbookItem): string {
+  if (item.category === 'km') return 'Mileage';
   if (item.category !== 'meals') return item.categoryLabel;
   const choice = mealChoice(item.fieldValues);
   return choice && choice.toLowerCase() !== 'other' ? choice : item.categoryLabel;
@@ -174,8 +159,8 @@ function isManual(stops: WorkbookStop[]): boolean {
 }
 
 /**
- * The one ordering both files share: person (by name), then date, then category, then id. The Receipts PDF
- * walks the same list, so receipt numbers match.
+ * The one ordering every file shares: week, then person (by name), then date, then category, then id. The
+ * receipts PDF walks the same list, so receipt numbers match.
  */
 export function orderItems(items: WorkbookItem[]): WorkbookItem[] {
   const catRank = (c: string) => {
@@ -184,6 +169,7 @@ export function orderItems(items: WorkbookItem[]): WorkbookItem[] {
   };
   return [...items].sort(
     (a, b) =>
+      mondayOf(a.expenseDate).localeCompare(mondayOf(b.expenseDate)) ||
       a.agentName.localeCompare(b.agentName) ||
       a.ownerKey.localeCompare(b.ownerKey) ||
       a.expenseDate.localeCompare(b.expenseDate) ||
@@ -203,152 +189,97 @@ export function receiptNumbers(ordered: WorkbookItem[]): Map<string, string> {
   return out;
 }
 
-function unconvertedNote(item: WorkbookItem): string {
-  return `${item.currency} ${item.amount}, not converted to CAD yet`;
+type Acc = Record<AmountKey, Decimal>;
+const emptyAcc = (): Acc => Object.fromEntries(AMOUNT_KEYS.map((k) => [k, ZERO])) as Acc;
+const addAcc = (into: Acc, from: Acc): void => {
+  for (const k of AMOUNT_KEYS) into[k] = into[k].plus(from[k]);
+};
+const toAmounts = (a: Acc): Amounts => Object.fromEntries(AMOUNT_KEYS.map((k) => [k, fix(a[k])])) as Amounts;
+
+/** One item's amounts: its money in its own column, its total, 0 everywhere else. */
+function lineAcc(item: WorkbookItem): Acc {
+  const acc = emptyAcc();
+  if (item.category === 'km' && item.km) {
+    acc.km = new Decimal(item.km.billableKm);
+    acc.mileage = new Decimal(item.km.computedAmount);
+  } else if (item.amountCad != null) {
+    const amt = new Decimal(item.amountCad);
+    if (item.category === 'meals') acc[mealBucket(item.fieldValues)] = amt;
+    else if (item.category === 'hotel') acc.hotel = amt;
+    else if (item.category === 'gas') acc.gas = amt;
+    else acc.other = amt;
+  }
+  acc.total = acc.mileage.plus(acc.lunch).plus(acc.dinner).plus(acc.meals).plus(acc.hotel).plus(acc.gas).plus(acc.other);
+  return acc;
 }
 
-function rowBase(item: WorkbookItem, receipt: string | null, extraNote?: string): RowBase {
-  const label = categoryCell(item);
+function toLine(item: WorkbookItem, receipt: string | null, acc: Acc): LedgerLine {
+  const stops = item.km?.stops ?? [];
+  const pending = item.category !== 'km' && item.amountCad == null;
   return {
     itemId: item.id,
-    weekStart: mondayOf(item.expenseDate),
     date: item.expenseDate,
-    agentId: item.agentId,
-    agentName: item.agentName,
     client: item.clientCode ?? '',
-    status: statusLabel(item.status),
-    notes: [extraNote, item.note].filter(Boolean).join('; '),
+    type: typeCell(item),
+    description: item.description.trim() || typeCell(item),
+    from: item.km ? (stops[0]?.address ?? '') : '',
+    to: item.km ? stops.slice(1).map((s) => s.address).join(' → ') : '',
+    tripType: item.km ? (isManual(stops) ? 'As written' : item.km.tripType === 'round' ? 'Round' : 'Single') : '',
+    amounts: toAmounts(acc),
     receipt,
     receiptStatus: item.hasReceipt ? 'Attached' : item.receiptRequired ? 'Missing' : 'Not required',
-    description: item.description.trim() || label,
+    status: statusLabel(item.status),
+    notes: [pending ? `${item.currency} ${item.amount}, converted to CAD when approved` : '', item.note ?? '']
+      .filter(Boolean)
+      .join('; '),
   };
 }
 
-/** Everything the workbook writes, in the shared order. */
-export function buildWorkbook(items: WorkbookItem[]): WorkbookSheets {
+/** The whole sheet: weeks → people → lines, with a subtotal per person, a total per week, and a grand total. */
+export function buildLedger(items: WorkbookItem[]): Ledger {
   const ordered = orderItems(items);
   const receipts = receiptNumbers(ordered);
-  const trips: TripRow[] = [];
-  const expenses: ExpenseRow[] = [];
-  const lines: SheetLine[] = [];
-  let claimKm = ZERO;
-  let mileage = ZERO;
-  let expenseTotal = ZERO;
+  const weeks: { weekStart: string; people: { item: WorkbookItem; lines: LedgerLine[]; acc: Acc }[]; acc: Acc }[] = [];
+  const grand = emptyAcc();
 
   for (const item of ordered) {
-    const receipt = receipts.get(item.id) ?? null;
-    if (item.category === 'km' && item.km) {
-      const { stops } = item.km;
-      claimKm = claimKm.plus(item.km.billableKm);
-      mileage = mileage.plus(item.km.computedAmount);
-      const trip: TripRow = {
-        ...rowBase(item, receipt),
-        from: stops[0]?.address ?? '',
-        to: stops.slice(1).map((s) => s.address).join(' → '),
-        tripType: isManual(stops) ? 'As written' : item.km.tripType === 'round' ? 'Round' : 'Single',
-        claimKm: item.km.billableKm,
-        mileage: item.km.computedAmount,
-      };
-      trips.push(trip);
-      lines.push({ kind: 'trip', row: trip });
-      continue;
+    const weekStart = mondayOf(item.expenseDate);
+    let week = weeks[weeks.length - 1];
+    if (!week || week.weekStart !== weekStart) {
+      week = { weekStart, people: [], acc: emptyAcc() };
+      weeks.push(week);
     }
-    const converted = item.amountCad != null;
-    if (converted) expenseTotal = expenseTotal.plus(item.amountCad!);
-    const expense: ExpenseRow = {
-      ...rowBase(item, receipt, converted ? undefined : unconvertedNote(item)),
-      category: categoryCell(item),
-      amount: converted ? new Decimal(item.amountCad!).toFixed(2) : '0.00',
-    };
-    expenses.push(expense);
-    lines.push({ kind: 'expense', row: expense });
+    let person = week.people[week.people.length - 1];
+    if (!person || person.item.ownerKey !== item.ownerKey) {
+      person = { item, lines: [], acc: emptyAcc() };
+      week.people.push(person);
+    }
+    const acc = lineAcc(item);
+    person.lines.push(toLine(item, receipts.get(item.id) ?? null, acc));
+    addAcc(person.acc, acc);
+    addAcc(week.acc, acc);
+    addAcc(grand, acc);
   }
 
   return {
-    trips,
-    expenses,
-    lines,
-    summary: buildWeekSummary(ordered),
-    tripTotals: { claimKm: fix(claimKm), mileage: fix(mileage) },
-    expenseTotal: fix(expenseTotal),
-    grandTotal: fix(mileage.plus(expenseTotal)),
+    weeks: weeks.map((w) => ({
+      weekStart: w.weekStart,
+      weekEnd: addDays(w.weekStart, 6),
+      people: w.people.map((p) => ({
+        ownerKey: p.item.ownerKey,
+        agentId: p.item.agentId,
+        agentName: p.item.agentName,
+        lines: p.lines,
+        total: toAmounts(p.acc),
+      })),
+      total: toAmounts(w.acc),
+    })),
+    total: toAmounts(grand),
+    lineCount: ordered.length,
   };
 }
 
-/** Week Summary: one block per (week, client), a row per person, and a TOTAL row. Empty columns are 0.00. */
-export function buildWeekSummary(items: WorkbookItem[]): SummaryBlock[] {
-  type Acc = { agentId: string; agentName: string; km: Decimal; mileage: Decimal; meals: Decimal; hotel: Decimal; gas: Decimal; other: Decimal };
-  const empty = (agentId: string, agentName: string): Acc => ({
-    agentId,
-    agentName,
-    km: ZERO,
-    mileage: ZERO,
-    meals: ZERO,
-    hotel: ZERO,
-    gas: ZERO,
-    other: ZERO,
-  });
-  const blocks = new Map<string, { weekStart: string; client: string; people: Map<string, Acc> }>();
-
-  for (const item of orderItems(items)) {
-    const weekStart = mondayOf(item.expenseDate);
-    const client = item.clientCode ?? '';
-    const key = `${weekStart}|${client}`;
-    let block = blocks.get(key);
-    if (!block) {
-      block = { weekStart, client, people: new Map() };
-      blocks.set(key, block);
-    }
-    let acc = block.people.get(item.ownerKey);
-    if (!acc) {
-      acc = empty(item.agentId, item.agentName);
-      block.people.set(item.ownerKey, acc);
-    }
-    if (item.category === 'km' && item.km) {
-      acc.km = acc.km.plus(item.km.billableKm);
-      acc.mileage = acc.mileage.plus(item.km.computedAmount);
-    } else if (item.amountCad != null) {
-      const amt = new Decimal(item.amountCad);
-      if (item.category === 'meals') acc.meals = acc.meals.plus(amt);
-      else if (item.category === 'hotel') acc.hotel = acc.hotel.plus(amt);
-      else if (item.category === 'gas') acc.gas = acc.gas.plus(amt);
-      else acc.other = acc.other.plus(amt);
-    }
-  }
-
-  const toRow = (a: Acc): SummaryRow => ({
-    agentId: a.agentId,
-    agentName: a.agentName,
-    claimKm: fix(a.km),
-    mileage: fix(a.mileage),
-    meals: fix(a.meals),
-    hotel: fix(a.hotel),
-    gas: fix(a.gas),
-    other: fix(a.other),
-    total: fix(a.mileage.plus(a.meals).plus(a.hotel).plus(a.gas).plus(a.other)),
-  });
-
-  return [...blocks.values()]
-    .sort((a, b) => a.weekStart.localeCompare(b.weekStart) || a.client.localeCompare(b.client))
-    .map((b) => {
-      const people = [...b.people.values()];
-      const sum = people.reduce(
-        (t, a) => ({
-          ...t,
-          km: t.km.plus(a.km),
-          mileage: t.mileage.plus(a.mileage),
-          meals: t.meals.plus(a.meals),
-          hotel: t.hotel.plus(a.hotel),
-          gas: t.gas.plus(a.gas),
-          other: t.other.plus(a.other),
-        }),
-        empty('', ''),
-      );
-      return { weekStart: b.weekStart, client: b.client, rows: people.map(toRow), total: toRow(sum) };
-    });
-}
-
-// ── CSV (one table) ──────────────────────────────────────────────────────────────
+// ── CSV (one flat table) ─────────────────────────────────────────────────────────
 
 export const CSV_HEADERS = [
   'Week Start',
@@ -361,8 +292,15 @@ export const CSV_HEADERS = [
   'From',
   'To / Area',
   'Trip Type',
-  'Claim KM',
-  'Amount $',
+  'KM',
+  'Mileage $',
+  'Lunch $',
+  'Dinner $',
+  'Meals $',
+  'Hotel $',
+  'Gas $',
+  'Other $',
+  'Total $',
   'Receipt',
   'Receipt Status',
   'Status',
@@ -374,33 +312,35 @@ function csvCell(v: string): string {
 }
 
 /**
- * The sheet as ONE CSV table: a row per trip or expense, in the shared order, then a TOTAL row. A trip's
- * Amount is its mileage; an expense's Claim KM is 0.00 (empty numbers read 0, never blank). `receiptCell`
- * turns a row's receipt into the cell text (the in-app link, or just the number). Starts with a BOM so Excel
- * reads the accents right.
+ * The ledger as ONE flat CSV table (CSV holds no bands or subtotals): a row per expense in the sheet's order,
+ * then a TOTAL row. `receiptCell` turns a line's receipt into the cell text (the in-app link, or the number).
+ * Starts with a BOM so Excel reads the accents right.
  */
-export function buildSheetCsv(sheets: WorkbookSheets, receiptCell: (row: RowBase) => string): string {
-  const lines = sheets.lines.map(({ kind, row }) => {
-    const trip = kind === 'trip' ? (row as TripRow) : null;
-    return [
-      row.weekStart,
-      row.date,
-      row.agentId,
-      row.agentName,
-      row.client,
-      trip ? 'Mileage' : (row as ExpenseRow).category,
-      row.description,
-      trip?.from ?? '',
-      trip?.to ?? '',
-      trip?.tripType ?? '',
-      trip ? trip.claimKm : '0.00',
-      trip ? trip.mileage : (row as ExpenseRow).amount,
-      receiptCell(row),
-      row.receiptStatus,
-      row.status,
-      row.notes,
-    ];
-  });
-  const total = ['', '', '', '', '', '', '', '', '', 'TOTAL', sheets.tripTotals.claimKm, sheets.grandTotal, '', '', '', ''];
-  return '\uFEFF' + [CSV_HEADERS, ...lines, total].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+export function buildSheetCsv(ledger: Ledger, receiptCell: (line: LedgerLine) => string): string {
+  const rows: string[][] = [CSV_HEADERS];
+  for (const week of ledger.weeks) {
+    for (const person of week.people) {
+      for (const l of person.lines) {
+        rows.push([
+          week.weekStart,
+          l.date,
+          person.agentId,
+          person.agentName,
+          l.client,
+          l.type,
+          l.description,
+          l.from,
+          l.to,
+          l.tripType,
+          ...AMOUNT_KEYS.map((k) => l.amounts[k]),
+          receiptCell(l),
+          l.receiptStatus,
+          l.status,
+          l.notes,
+        ]);
+      }
+    }
+  }
+  rows.push([...Array<string>(9).fill(''), 'TOTAL', ...AMOUNT_KEYS.map((k) => ledger.total[k]), '', '', '', '']);
+  return '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }

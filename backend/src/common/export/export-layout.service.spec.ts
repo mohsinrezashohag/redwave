@@ -13,8 +13,10 @@ import { ExportLayoutService } from './export-layout.service';
 import { defaultLayout } from './export-fields.registry';
 
 function make(opts: { layouts?: unknown[] } = {}) {
-  const prisma = {
+  const prisma: Record<string, unknown> & { exportLayout: Record<string, jest.Mock>; $transaction: jest.Mock } = {
+    $transaction: jest.fn(),
     exportLayout: {
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findMany: jest.fn().mockResolvedValue(opts.layouts ?? []),
       findUnique: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockImplementation(({ data }: { data: Record<string, unknown> }) =>
@@ -25,6 +27,7 @@ function make(opts: { layouts?: unknown[] } = {}) {
       ),
     },
   };
+  prisma.$transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn(prisma));
   const audit = { log: jest.fn().mockResolvedValue(undefined) };
   return { service: new ExportLayoutService(prisma as never, audit as never), prisma, audit };
 }
@@ -156,7 +159,69 @@ describe('an issued document keeps the layout it was ISSUED with', () => {
   });
 });
 
+describe('one layout in use per report, and editing', () => {
+  it('saving switches off the layout in use for the same report and client', async () => {
+    const { service, prisma } = make();
+    await service.save({ name: 'New', report_type: 'payroll', columns: payrollCols }, user);
+    expect(prisma.exportLayout.updateMany).toHaveBeenCalledWith({
+      where: { report_type: 'payroll', client_id: null, is_active: true },
+      data: { is_active: false },
+    });
+    expect(prisma.exportLayout.create).toHaveBeenCalled();
+  });
+
+  // #2 — an edit is a NEW version; the old row (which an issued statement may point at) is never rewritten.
+  it('edits as a new version and never rewrites the old row', async () => {
+    const { service, prisma, audit } = make();
+    prisma.exportLayout.findUnique.mockResolvedValue({
+      id: 'old', name: 'Old', report_type: 'statement', client_id: 'client-1', columns: defaultLayout('statement'), is_active: true,
+    });
+    const moved = [...defaultLayout('statement')];
+    const result = await service.revise('old', { name: 'Renamed', columns: moved }, user);
+    expect(prisma.exportLayout.update).not.toHaveBeenCalled();
+    expect(prisma.exportLayout.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { report_type: 'statement', client_id: 'client-1', is_active: true } }),
+    );
+    expect(prisma.exportLayout.create.mock.calls[0][0].data).toMatchObject({ name: 'Renamed', report_type: 'statement', client_id: 'client-1' });
+    expect(result.name).toBe('Renamed');
+    expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'update', before: expect.objectContaining({ replaces: 'old' }) }));
+  });
+
+  it('refuses an edit that would break the workbook, writing nothing', async () => {
+    const { service, prisma } = make();
+    prisma.exportLayout.findUnique.mockResolvedValue({ id: 'old', name: 'Old', report_type: 'payroll', client_id: null, columns: payrollCols });
+    await expect(
+      service.revise('old', { name: 'Broken', columns: payrollCols.filter((c) => c.field !== 'total_100') }, user),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    expect(prisma.exportLayout.create).not.toHaveBeenCalled();
+  });
+
+  it('puts a saved layout back in use, switching off the one in use', async () => {
+    const { service, prisma } = make();
+    prisma.exportLayout.findUnique.mockResolvedValue({ id: 'l2', report_type: 'payroll', client_id: null, columns: payrollCols, is_active: false });
+    await service.activate('l2', user);
+    expect(prisma.exportLayout.updateMany).toHaveBeenCalled();
+    expect(prisma.exportLayout.update).toHaveBeenCalledWith({ where: { id: 'l2' }, data: { is_active: true } });
+  });
+
+  it('404s editing or activating an unknown layout', async () => {
+    const { service } = make();
+    await expect(service.revise('nope', { name: 'x', columns: payrollCols }, user)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.activate('nope', user)).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
 describe('the registry surface', () => {
+  it('marks only the reports whose export applies a layout', () => {
+    const { service } = make();
+    expect(Object.fromEntries(service.registry().map((r) => [r.report_type, r.applied]))).toEqual({
+      payroll: true,
+      statement: true,
+      sales: false,
+      expenses: false,
+    });
+  });
+
   it('exposes every report with its fields, default layout and sample row', () => {
     const { service } = make();
     const registry = service.registry();

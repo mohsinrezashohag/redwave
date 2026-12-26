@@ -46,6 +46,7 @@ export type RowResolutionBody = components['schemas']['RowResolution'];
 export type ReconcileBody = components['schemas']['ReconcileDto'];
 export type RemapBody = components['schemas']['RemapDto'];
 export type CreateMappingBody = components['schemas']['CreateMappingDto'];
+export type UpdateMappingBody = components['schemas']['UpdateMappingDto'];
 
 // ── The 8 supported targets (friendly → pairing). The UI offers ONLY these. ──────────────────────────────
 export type ImportKind =

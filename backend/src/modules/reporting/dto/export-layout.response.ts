@@ -29,6 +29,9 @@ export class ExportLayoutResponse {
 
   @ApiProperty()
   created_by!: string;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  created_at!: Date;
 }
 
 export class ExportFieldResponse {
@@ -70,4 +73,7 @@ export class ExportRegistryEntryResponse {
     description: 'A sample row — the export analogue of an import template.',
   })
   sample_row!: Record<string, string>;
+
+  @ApiProperty({ description: 'True when an export of this report actually uses a saved layout today.' })
+  applied!: boolean;
 }

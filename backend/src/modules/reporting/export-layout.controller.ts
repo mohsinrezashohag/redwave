@@ -7,14 +7,14 @@
  * The #3 boundary is not enforced here — it lives in the field registry, so a payroll layout naming a
  * client-rate field is rejected at validation rather than merely hidden from a picker. — arch §6
  */
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { ApiErrorResponses } from '../../common/errors/api-error-responses.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthUser } from '../../common/rbac/auth-user.type';
 import { ExportLayoutService } from '../../common/export/export-layout.service';
-import { SaveExportLayoutDto } from './dto/export-layout.dto';
+import { ReviseExportLayoutDto, SaveExportLayoutDto } from './dto/export-layout.dto';
 import { ExportLayoutResponse, ExportRegistryEntryResponse } from './dto/export-layout.response';
 
 @ApiTags('Reporting & Dashboards')
@@ -62,10 +62,34 @@ export class ExportLayoutController {
     return this.layouts.save(dto, user);
   }
 
+  @Put(':id')
+  @RequirePermission('settings', 'edit')
+  @ApiOperation({
+    summary: 'Edit a saved export layout',
+    description:
+      'Requires settings:edit. Saved as a NEW version that is put in use; the old one is kept (switched off) ' +
+      'so a statement issued with it still renders exactly as issued (#2). Validated like a save.',
+  })
+  @ApiOkResponse({ type: ExportLayoutResponse })
+  revise(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ReviseExportLayoutDto, @CurrentUser() user: AuthUser) {
+    return this.layouts.revise(id, dto, user);
+  }
+
+  @Post(':id/activate')
+  @RequirePermission('settings', 'edit')
+  @ApiOperation({
+    summary: 'Put a saved export layout in use',
+    description: 'Requires settings:edit. Switches off the layout in use for the same report (and client).',
+  })
+  @ApiOkResponse({ type: ExportLayoutResponse })
+  activate(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.layouts.activate(id, user);
+  }
+
   @Delete(':id')
   @RequirePermission('settings', 'edit')
   @ApiOperation({
-    summary: 'Deactivate an export layout',
+    summary: 'Stop using an export layout',
     description:
       'Requires settings:edit. Deactivates rather than deletes — an issued statement may reference it, ' +
       'and that document must stay reproducible (#2).',

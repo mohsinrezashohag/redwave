@@ -8805,6 +8805,39 @@ paths:
       summary: Save an export layout
       tags: *a346
   /v1/export-layouts/{id}:
+    put:
+      description: Requires settings:edit. Saved as a NEW version that is put in use;
+        the old one is kept (switched off) so a statement issued with it still
+        renders exactly as issued (#2). Validated like a save.
+      operationId: ExportLayoutController_revise_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviseExportLayoutDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExportLayoutResponse"
+        "400": *a339
+        "401": *a340
+        "403": *a341
+        "404": *a342
+        "409": *a343
+        "422": *a344
+      security: *a345
+      summary: Edit a saved export layout
+      tags: *a346
     delete:
       description: Requires settings:edit. Deactivates rather than deletes — an issued
         statement may reference it, and that document must stay reproducible
@@ -8830,7 +8863,34 @@ paths:
         "409": *a343
         "422": *a344
       security: *a345
-      summary: Deactivate an export layout
+      summary: Stop using an export layout
+      tags: *a346
+  /v1/export-layouts/{id}/activate:
+    post:
+      description: Requires settings:edit. Switches off the layout in use for the same
+        report (and client).
+      operationId: ExportLayoutController_activate_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExportLayoutResponse"
+        "400": *a339
+        "401": *a340
+        "403": *a341
+        "404": *a342
+        "409": *a343
+        "422": *a344
+      security: *a345
+      summary: Put a saved export layout in use
       tags: *a346
   /v1/leaderboard:
     get:
@@ -17576,6 +17636,9 @@ components:
             type: string
         created_by:
           type: string
+        batch_count:
+          type: number
+          description: How many import batches were staged with this mapping.
       required:
         - id
         - name
@@ -17583,6 +17646,7 @@ components:
         - client_id
         - mapping_json
         - created_by
+        - batch_count
     CreateMappingDto:
       type: object
       properties:
@@ -18382,6 +18446,10 @@ components:
           additionalProperties:
             type: string
           description: A sample row — the export analogue of an import template.
+        applied:
+          type: boolean
+          description: True when an export of this report actually uses a saved layout
+            today.
       required:
         - report_type
         - label
@@ -18389,6 +18457,7 @@ components:
         - fields
         - default_columns
         - sample_row
+        - applied
     ExportLayoutResponse:
       type: object
       properties:
@@ -18411,6 +18480,9 @@ components:
           type: boolean
         created_by:
           type: string
+        created_at:
+          type: string
+          format: date-time
       required:
         - id
         - name
@@ -18419,6 +18491,7 @@ components:
         - columns
         - is_active
         - created_by
+        - created_at
     ExportLayoutColumnDto:
       type: object
       properties:
@@ -18455,6 +18528,20 @@ components:
       required:
         - name
         - report_type
+        - columns
+    ReviseExportLayoutDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: Payroll with address second
+        columns:
+          description: Ordered columns.
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportLayoutColumnDto"
+      required:
+        - name
         - columns
     LeaderboardWindowResponse:
       type: object
