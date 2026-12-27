@@ -41,6 +41,7 @@ export const EDITABLE_TEXT_FIELDS = [
   'province_state',
   'postal_code',
   'customer_phone',
+  'customer_email',
   'gps_location',
   'pc_id',
   'activation_date',
@@ -58,6 +59,7 @@ export interface SaleChanges {
   province_state?: string;
   postal_code?: string;
   customer_phone?: string | null;
+  customer_email?: string;
   gps_location?: string | null;
   pc_id?: string;
   activation_date?: string | null;
@@ -75,6 +77,7 @@ export interface SaleSnapshotForDiff {
   province_state: string;
   postal_code: string;
   customer_phone: string | null;
+  customer_email: string | null;
   gps_location: string | null;
   pc_id: string | null;
   activation_date: Date | null;
@@ -92,6 +95,7 @@ export interface SaleEditInput {
   province_state?: string;
   postal_code?: string;
   customer_phone?: string;
+  customer_email?: string;
   gps_location?: string;
   pc_id?: string;
   activation_date?: string;
@@ -117,8 +121,11 @@ const sameSet = (a: string[], b: string[]): boolean => {
  */
 export function diffSaleChanges(current: SaleSnapshotForDiff, input: SaleEditInput): SaleChanges {
   const out: SaleChanges = {};
-  // A blank value never clears these: they are required (pc_id since 2026-12-27).
-  const text = (key: 'customer_name' | 'street' | 'city' | 'province_state' | 'postal_code' | 'pc_id') => {
+  // A blank value never clears these: they are required (pc_id since 2026-12-27, the customer phone and
+  // email since 2026-12-28). An older sale without one can still be edited without adding it.
+  const text = (
+    key: 'customer_name' | 'street' | 'city' | 'province_state' | 'postal_code' | 'pc_id' | 'customer_phone',
+  ) => {
     const next = input[key]?.trim();
     if (next !== undefined && next !== '' && next !== current[key]) out[key] = next;
   };
@@ -128,7 +135,10 @@ export function diffSaleChanges(current: SaleSnapshotForDiff, input: SaleEditInp
   text('province_state');
   text('postal_code');
   text('pc_id');
-  for (const key of ['customer_first_name', 'customer_last_name', 'customer_phone', 'gps_location'] as const) {
+  text('customer_phone');
+  const email = input.customer_email?.trim().toLowerCase();
+  if (email && email !== current.customer_email) out.customer_email = email;
+  for (const key of ['customer_first_name', 'customer_last_name', 'gps_location'] as const) {
     if (input[key] === undefined) continue;
     const next = blankToNull(input[key]);
     if (next !== current[key]) out[key] = next;

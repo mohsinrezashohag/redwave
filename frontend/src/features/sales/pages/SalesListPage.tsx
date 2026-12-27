@@ -17,7 +17,7 @@ import { applySaleExportLayout, type KeyedColumn } from '../saleExportLayout';
 import { exportFilename } from '../../../lib/export/exportFilename';
 import { displayDate, todayIso } from '../../../lib/format/date';
 import { useProductTypes } from '../../productTypes/api/useProductTypes';
-import { saleExportRowAccessor } from '../saleExport';
+import { fullAddress, saleExportRowAccessor } from '../saleExport';
 import { SalesFilterBar } from '../components/SalesFilterBar';
 import { SalesTable } from '../components/SalesTable';
 import { useClients } from '../api/useSales';
@@ -124,11 +124,14 @@ export default function SalesListPage() {
     },
     { key: 'validated_on', header: 'Validated on', value: (s) => (s.validated_at ? displayDate(s.validated_at) : ''), pdf: false },
     { key: 'mpu_id', header: 'MPU ID', value: (s) => s.mpu_id ?? '', pdf: false },
+    // One cell by default (2026-12-28); the parts below are there for a layout that wants them split.
+    { key: 'address', header: 'Address', value: (s) => fullAddress(s), pdf: false },
     { key: 'street', header: 'Street', value: (s) => s.street, pdf: false },
     { key: 'city', header: 'City', value: (s) => s.city, pdf: false },
     { key: 'province', header: 'Province', value: (s) => s.province_state, pdf: false },
     { key: 'postal_code', header: 'Postal code', value: (s) => s.postal_code, pdf: false },
     { key: 'customer_phone', header: 'Phone', value: (s) => s.customer_phone ?? '', pdf: false },
+    { key: 'customer_email', header: 'Email', value: (s) => s.customer_email ?? '', pdf: false },
     { key: 'gps', header: 'GPS location', value: (s) => s.gps_location ?? '', pdf: false },
   ];
 
@@ -153,7 +156,7 @@ export default function SalesListPage() {
               getRows={async (format: ExportFormat) => {
                 const result = await recordExport.mutateAsync({ format, filters, onlyNew, filename: exportFile });
                 // The Sales export layout in use comes back with the rows (Administration → Export layouts).
-                return { rows: result.rows, columns: applySaleExportLayout(exportColumns, result.columns) };
+                return { rows: result.rows, columns: applySaleExportLayout(exportColumns, result.columns, result.layout_in_use) };
               }}
             />
             )}

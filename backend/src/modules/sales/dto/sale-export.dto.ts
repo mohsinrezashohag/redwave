@@ -152,6 +152,13 @@ export class SaleExportResultResponse {
     description: 'The columns of the file, in order: the Sales export layout in use, else the default.',
   })
   columns!: SaleExportColumnResponse[];
+
+  @ApiProperty({
+    description:
+      'True when a SAVED layout is in use (not the built-in default). The PDF then prints exactly its columns, ' +
+      'address and all; the default PDF leaves the detail columns off (2026-12-28).',
+  })
+  layout_in_use!: boolean;
 }
 
 /** One column of the sales export file: a field of the Sales export registry + an optional heading. */

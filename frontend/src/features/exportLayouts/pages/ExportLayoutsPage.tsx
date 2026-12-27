@@ -8,8 +8,9 @@
  *
  * The editor opens on the layout IN USE for the chosen report (or the built-in default), so what you see is
  * what the next export produces. A saved layout can be opened and edited (the server stores the edit as a new
- * version, keeping the old one for statements issued with it, #2), put in use, or taken out of use. ONE layout
- * is in use per report.
+ * version, keeping the old one hidden for statements issued with it, #2), put in use, taken out of use, or
+ * deleted (hidden for good, 2026-12-28). ONE layout is in use per report. Available fields are grouped
+ * (Customer, Rep, Client, Sale, Money) so a whole set can be added or taken out at once.
  *
  * A workbook with a live SUBTOTAL strip constrains the layout: money columns must stay contiguous and
  * required columns cannot be removed. The server refuses a layout that breaks it with a named error.
@@ -17,7 +18,7 @@
  * Read `reports:view`; write `settings:edit`.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, CircleCheck, CircleOff, Pencil, RotateCcw, Save, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CircleCheck, CircleOff, Pencil, RotateCcw, Save, Trash2, X } from 'lucide-react';
 import {
   Badge,
   Banner,
@@ -33,6 +34,7 @@ import {
   TH,
   THead,
   TR,
+  useConfirm,
   useToast,
 } from '../../../components/ui';
 import { DataState } from '../../../components/data/DataState';
@@ -42,13 +44,14 @@ import { isForbidden, useApiErrorToast } from '../../../lib/api/apiError';
 import { displayDate } from '../../../lib/format/date';
 import { AccessDenied } from '../../dashboards/components/AccessDenied';
 import {
+  useDeleteExportLayout,
   useExportLayouts,
   useExportRegistry,
   useReviseExportLayout,
   useSaveExportLayout,
   useSetExportLayoutInUse,
 } from '../api/useExportLayouts';
-import type { ExportLayout, ExportLayoutColumn, ExportRegistryEntry } from '../exportLayouts.types';
+import { FIELD_GROUP_LABELS, type ExportField, type ExportFieldGroup, type ExportLayout, type ExportLayoutColumn, type ExportRegistryEntry } from '../exportLayouts.types';
 import styles from '../components/exportLayouts.module.css';
 
 const copyColumns = (cols: ExportLayoutColumn[]): ExportLayoutColumn[] => cols.map((c) => ({ ...c }));
@@ -64,6 +67,8 @@ export default function ExportLayoutsPage() {
   const save = useSaveExportLayout();
   const revise = useReviseExportLayout();
   const setInUse = useSetExportLayoutInUse();
+  const remove = useDeleteExportLayout();
+  const { confirm, dialog } = useConfirm();
 
   const reports = useMemo(() => (registry.data ?? []).filter((r) => r.applied), [registry.data]);
   const [reportType, setReportType] = useState('payroll');
@@ -100,6 +105,22 @@ export default function ExportLayoutsPage() {
   const fieldsByKey = new Map((definition?.fields ?? []).map((f) => [f.key, f]));
   const chosen = new Set(columns.map((c) => c.field));
   const available = (definition?.fields ?? []).filter((f) => !chosen.has(f.key));
+  // Fields by group, so a whole set (the customer's details, say) can be added or taken out at once. 2026-12-28
+  const groups = (Object.keys(FIELD_GROUP_LABELS) as ExportFieldGroup[])
+    .map((group) => ({
+      group,
+      fields: (definition?.fields ?? []).filter((f) => f.group === group),
+    }))
+    .filter((g) => g.fields.length > 0);
+  const addFields = (fields: ExportField[]) =>
+    setColumns([
+      ...columns,
+      ...fields.filter((f) => !chosen.has(f.key)).map((f) => ({ field: f.key, header: f.label })),
+    ]);
+  const removeFields = (fields: ExportField[]) => {
+    const drop = new Set(fields.filter((f) => !f.required).map((f) => f.key));
+    setColumns(columns.filter((c) => !drop.has(c.field)));
+  };
   const busy = save.isPending || revise.isPending;
 
   const move = (index: number, delta: number) => {
@@ -158,6 +179,31 @@ export default function ExportLayoutsPage() {
     if (!definition) return;
     openLayout(null, definition);
   };
+
+  const onDelete = (layout: ExportLayout) =>
+    confirm({
+      title: `Delete "${layout.name}"?`,
+      description: layout.is_active
+        ? 'It is in use. Exports of this report go back to the built-in default columns. Statements already issued with it still print the same.'
+        : 'It leaves this list for good. Statements already issued with it still print the same.',
+      confirmLabel: 'Delete layout',
+      onConfirm: () =>
+        remove.mutate(layout.id, {
+          onSuccess: (res) => {
+            toast({
+              title: `"${layout.name}" deleted`,
+              description: res.was_in_use ? 'Exports of this report now use the built-in default columns.' : undefined,
+              tone: 'success',
+            });
+            // The editor must not keep offering to save changes to a layout that is gone.
+            if (editing?.id === layout.id) {
+              const def = reports.find((r) => r.report_type === layout.report_type);
+              if (def) openLayout(null, def);
+            }
+          },
+          onError,
+        }),
+    });
 
   return (
     <div className={styles.page}>
@@ -272,25 +318,49 @@ export default function ExportLayoutsPage() {
           </Card>
 
           <Card title="Available fields">
-            {available.length === 0 ? (
-              <p className={styles.note}>Every field is in the layout.</p>
-            ) : (
-              <ul className={styles.available}>
-                {available.map((f) => (
-                  <li key={f.key}>
-                    <button
-                      type="button"
-                      className={styles.addButton}
-                      disabled={!canEdit}
-                      onClick={() => setColumns([...columns, { field: f.key, header: f.label }])}
-                    >
-                      + {f.label}
-                    </button>
-                    {f.money && <Badge tone="neutral">money</Badge>}
-                  </li>
-                ))}
-              </ul>
-            )}
+            {available.length === 0 && <p className={styles.note}>Every field is in the layout.</p>}
+            <div className={styles.groups}>
+              {groups.map(({ group, fields }) => {
+                const missing = fields.filter((f) => !chosen.has(f.key));
+                const removable = fields.filter((f) => chosen.has(f.key) && !f.required);
+                return (
+                  <section key={group} className={styles.group} aria-label={FIELD_GROUP_LABELS[group]}>
+                    <div className={styles.groupHead}>
+                      <span className={styles.groupTitle}>{FIELD_GROUP_LABELS[group]}</span>
+                      {canEdit && missing.length > 0 && (
+                        <button type="button" className={styles.addButton} onClick={() => addFields(missing)}>
+                          Add all
+                        </button>
+                      )}
+                      {canEdit && removable.length > 0 && (
+                        <button type="button" className={styles.addButton} onClick={() => removeFields(removable)}>
+                          Remove all
+                        </button>
+                      )}
+                    </div>
+                    {missing.length === 0 ? (
+                      <p className={styles.groupNote}>All in the layout.</p>
+                    ) : (
+                      <ul className={styles.available}>
+                        {missing.map((f) => (
+                          <li key={f.key}>
+                            <button
+                              type="button"
+                              className={styles.addButton}
+                              disabled={!canEdit}
+                              onClick={() => addFields([f])}
+                            >
+                              + {f.label}
+                            </button>
+                            {f.money && <Badge tone="neutral">money</Badge>}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
             <p className={styles.note}>
               Only fields this report owns are listed. A payroll layout cannot reference a client rate, and
               a statement cannot reference rep pay. The two are kept apart by design.
@@ -386,11 +456,13 @@ export default function ExportLayoutsPage() {
                       <TD align="right">
                         <RowActions
                           label={`Actions for ${l.name}`}
+                          maxInline={3}
                           items={[
                             { label: 'Edit', icon: <Pencil size={14} />, onSelect: () => onEdit(l) },
                             l.is_active
                               ? { label: 'Stop using', icon: <CircleOff size={14} />, onSelect: () => onInUse(l, false) }
                               : { label: 'Use this layout', icon: <CircleCheck size={14} />, onSelect: () => onInUse(l, true) },
+                            { label: 'Delete', icon: <Trash2 size={14} />, danger: true, onSelect: () => onDelete(l) },
                           ]}
                         />
                       </TD>
@@ -402,6 +474,7 @@ export default function ExportLayoutsPage() {
           </DataState>
         </Card>
       </DataState>
+      {dialog}
     </div>
   );
 }

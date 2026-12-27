@@ -7,7 +7,15 @@
  */
 import { RawRow } from './mapping.logic';
 
-export type FieldType = 'text' | 'date' | 'money' | 'code' | 'int' | 'bool';
+export type FieldType = 'text' | 'date' | 'money' | 'code' | 'int' | 'bool' | 'email';
+
+/** A plain email shape check: something@something.tld, no spaces. Lower-cased. Anything else → null. */
+export function coerceEmail(v: unknown): string | null {
+  const s = normWs(v);
+  if (s === null) return null;
+  const lower = s.toLowerCase();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lower) ? lower : null;
+}
 
 /** Trim whitespace; empty → null. The base normalisation for every cell. */
 export function normWs(v: unknown): string | null {
@@ -114,6 +122,8 @@ export function cleanValue(value: unknown, type: FieldType): string | null {
       return coerceInt(value);
     case 'bool':
       return coerceBool(value);
+    case 'email':
+      return coerceEmail(value);
     default:
       return normWs(value);
   }
@@ -162,6 +172,8 @@ export function invalidMessage(field: string, type: FieldType): string {
       return `${field} is not a valid whole number`;
     case 'bool':
       return `${field} is not a valid yes/no value`;
+    case 'email':
+      return `${field} is not a valid email address`;
     default:
       return `${field} is not valid`;
   }

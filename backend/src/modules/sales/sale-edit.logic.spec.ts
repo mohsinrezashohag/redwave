@@ -31,6 +31,7 @@ describe('diffSaleChanges', () => {
     province_state: 'MB',
     postal_code: 'R0R0R0',
     customer_phone: null,
+    customer_email: null,
     gps_location: null,
     pc_id: null,
     activation_date: new Date('2026-11-12T00:00:00.000Z'),
@@ -61,12 +62,18 @@ describe('diffSaleChanges', () => {
 describe('customer phone in an edit (2026-11-28)', () => {
   const current = {
     customer_name: 'Jane Doe', customer_first_name: null, customer_last_name: null, street: '1 St', city: 'Town',
-    province_state: 'MB', postal_code: 'R0R0R0', customer_phone: null, gps_location: null, pc_id: null, activation_date: null, is_greenfield: false, sale_type: 'regular' as const, product_ids: ['p1'],
+    province_state: 'MB', postal_code: 'R0R0R0', customer_phone: null, customer_email: null, gps_location: null, pc_id: null, activation_date: null, is_greenfield: false, sale_type: 'regular' as const, product_ids: ['p1'],
   };
-  it('adds, keeps and clears a phone like the other optional fields', () => {
+  it('adds and keeps a phone, and never clears it with a blank (required since 2026-12-28)', () => {
     expect(diffSaleChanges(current, { customer_phone: '(780) 581-7603' })).toEqual({ customer_phone: '(780) 581-7603' });
     expect(diffSaleChanges({ ...current, customer_phone: '555' }, { customer_phone: '555' })).toEqual({});
-    expect(diffSaleChanges({ ...current, customer_phone: '555' }, { customer_phone: '' })).toEqual({ customer_phone: null });
+    expect(diffSaleChanges({ ...current, customer_phone: '555' }, { customer_phone: '' })).toEqual({});
+    // An older sale without one can still be edited without adding it.
+    expect(diffSaleChanges(current, { customer_phone: '', city: 'Brandon' })).toEqual({ city: 'Brandon' });
+    // Customer email: set (lower-cased), unchanged in any case, never cleared. 2026-12-28
+    expect(diffSaleChanges(current, { customer_email: ' Jane@Example.com ' })).toEqual({ customer_email: 'jane@example.com' });
+    expect(diffSaleChanges({ ...current, customer_email: 'jane@example.com' }, { customer_email: 'JANE@example.com' })).toEqual({});
+    expect(diffSaleChanges({ ...current, customer_email: 'jane@example.com' }, { customer_email: '' })).toEqual({});
     // GPS location is a free-text field edited the same way (2026-12-27).
     expect(diffSaleChanges(current, { gps_location: ' 49.89, -97.13 ' })).toEqual({ gps_location: '49.89, -97.13' });
     expect(diffSaleChanges({ ...current, gps_location: 'x' }, { gps_location: '' })).toEqual({ gps_location: null });
@@ -79,7 +86,7 @@ describe('customer phone in an edit (2026-11-28)', () => {
 describe('sale type in an edit (2026-12-23)', () => {
   const current = {
     customer_name: 'Jane Doe', customer_first_name: null, customer_last_name: null, street: '1 St', city: 'Town',
-    province_state: 'MB', postal_code: 'R0R0R0', customer_phone: null, gps_location: null, pc_id: null, activation_date: null,
+    province_state: 'MB', postal_code: 'R0R0R0', customer_phone: null, customer_email: null, gps_location: null, pc_id: null, activation_date: null,
     is_greenfield: false, sale_type: 'regular' as const, product_ids: ['p1'],
   };
   it('records a changed type, and nothing when it is the same', () => {

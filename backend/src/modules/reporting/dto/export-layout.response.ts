@@ -1,3 +1,4 @@
+import { FIELD_GROUPS, FieldGroup } from '../../../common/export/export-fields.registry';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class ExportLayoutColumnResponse {
@@ -46,6 +47,9 @@ export class ExportFieldResponse {
 
   @ApiProperty({ description: 'Cannot be removed — the formulas or the row’s identity depend on it.' })
   required!: boolean;
+
+  @ApiProperty({ enum: FIELD_GROUPS, description: 'How the admin screen groups the field (display only).' })
+  group!: FieldGroup;
 }
 
 export class ExportRegistryEntryResponse {
@@ -76,4 +80,12 @@ export class ExportRegistryEntryResponse {
 
   @ApiProperty({ description: 'True when an export of this report actually uses a saved layout today.' })
   applied!: boolean;
+}
+
+export class DeletedExportLayoutResponse {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ description: 'True when the deleted layout was in use; the report is back on the built-in default.' })
+  was_in_use!: boolean;
 }

@@ -36,6 +36,7 @@ const LABELS: Record<string, string> = {
   market: 'Market',
   mpu_id: 'MPU ID',
   customer_phone: 'Phone',
+  customer_email: 'Email',
   status: 'Status',
   is_greenfield: 'Greenfield',
   sale_type: 'Sale type',
@@ -75,6 +76,7 @@ const FORMAT_HINT: Record<string, { what: string; fix: string }> = {
   money: { what: 'a valid amount', fix: 'Use a number, for example 89.99' },
   int: { what: 'a whole number', fix: 'Use digits only, for example 3' },
   bool: { what: 'a yes/no value', fix: 'Use TRUE or FALSE (Yes / No also work)' },
+  email: { what: 'a valid email address', fix: 'Use an address like name@example.com' },
 };
 
 /** A non-blank value that could not be read as its type. */

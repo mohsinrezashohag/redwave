@@ -1,4 +1,5 @@
 import * as ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 import { PDFDict, PDFDocument, PDFName, PDFString } from 'pdf-lib';
 import { Prisma } from '@prisma/client';
 import { UnprocessableEntityException } from '@nestjs/common';
@@ -133,6 +134,39 @@ describe('ExpenseWorkbookService.workbook', () => {
     const row = file.bytes.toString('utf8').split('\r\n')[1];
     expect(row).toContain(',0.00,0.00,0.00,0.00,0.00,90.00,0.00,0.00,90.00,');
     expect(row).not.toContain('converted');
+  });
+  it('writes Excel-valid dropdowns past row 10: no cell in two validations, outline depth declared (2026-12-28)', async () => {
+    // exceljs 4.4 sorted per-cell rules as text ("R10" before "R7") and wrote overlapping ranges; Excel then
+    // offered to repair the file. Enough lines here to push the second person's rows past row 10.
+    const lines = [
+      ...Array.from({ length: 6 }, () => item()),
+      ...Array.from({ length: 6 }, () =>
+        item({ rep_id: 'rep-2', rep: { full_name: 'Second Rep', rep_code: 'RW-34', external_code: null } }),
+      ),
+    ];
+    const file = await harness(lines).service.workbook({ from: '2026-12-14', to: '2026-12-20' }, user);
+    const zip = await JSZip.loadAsync(file.bytes);
+    const xml = await zip.file('xl/worksheets/sheet1.xml')!.async('string');
+
+    const seen = new Set<string>();
+    const sqrefs = [...xml.matchAll(/<dataValidation [^>]*sqref="([^"]+)"/g)].map((m) => m[1]);
+    expect(sqrefs.length).toBeGreaterThan(0);
+    for (const ref of sqrefs) {
+      const [a, b = a] = ref.split(':');
+      const col = a.replace(/\d+/g, '');
+      expect(b.replace(/\d+/g, '')).toBe(col);
+      for (let r = Number(a.replace(/\D+/g, '')); r <= Number(b.replace(/\D+/g, '')); r += 1) {
+        const cell = `${col}${r}`;
+        expect(seen.has(cell)).toBe(false);
+        seen.add(cell);
+      }
+    }
+    // One range per person per column, and every expense line keeps both dropdowns.
+    expect(sqrefs.filter((r) => r.startsWith('R'))).toHaveLength(2);
+    expect([...seen].filter((c) => c.startsWith('S'))).toHaveLength(12);
+
+    // The sheet declares the outline depth its rows use (the 1 2 3 buttons).
+    expect(xml).toMatch(/outlineLevelRow="2"/);
   });
 });
 

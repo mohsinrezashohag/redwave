@@ -15,7 +15,11 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthUser } from '../../common/rbac/auth-user.type';
 import { ExportLayoutService } from '../../common/export/export-layout.service';
 import { ReviseExportLayoutDto, SaveExportLayoutDto } from './dto/export-layout.dto';
-import { ExportLayoutResponse, ExportRegistryEntryResponse } from './dto/export-layout.response';
+import {
+  DeletedExportLayoutResponse,
+  ExportLayoutResponse,
+  ExportRegistryEntryResponse,
+} from './dto/export-layout.response';
 
 @ApiTags('Reporting & Dashboards')
 @ApiBearerAuth()
@@ -86,16 +90,28 @@ export class ExportLayoutController {
     return this.layouts.activate(id, user);
   }
 
-  @Delete(':id')
+  @Post(':id/deactivate')
   @RequirePermission('settings', 'edit')
   @ApiOperation({
     summary: 'Stop using an export layout',
-    description:
-      'Requires settings:edit. Deactivates rather than deletes — an issued statement may reference it, ' +
-      'and that document must stay reproducible (#2).',
+    description: 'Requires settings:edit. The report then uses the built-in default until a layout is put in use.',
   })
   @ApiOkResponse({ type: ExportLayoutResponse })
   deactivate(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.layouts.deactivate(id, user);
+  }
+
+  @Delete(':id')
+  @RequirePermission('settings', 'edit')
+  @ApiOperation({
+    summary: 'Delete an export layout',
+    description:
+      'Requires settings:edit. Removed from the list for good and never chosen again. The record is kept, ' +
+      'hidden, so a statement issued with it still renders exactly as issued (#2). Deleting the layout in ' +
+      'use puts the report back on the built-in default.',
+  })
+  @ApiOkResponse({ type: DeletedExportLayoutResponse })
+  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.layouts.remove(id, user);
   }
 }

@@ -102,6 +102,7 @@ export async function applyLiveSale(
       postal_code: addr(mapped, 'postal_code'),
       mpu_id: text(mapped, 'mpu_id') ?? undefined,
       customer_phone: text(mapped, 'customer_phone') ?? undefined,
+      customer_email: text(mapped, 'customer_email') ?? undefined,
       is_greenfield: isTrue(mapped.is_greenfield),
       // The Sale type column wins over a Greenfield yes/no column (SalesService resolves them). 2026-12-23
       sale_type: parseSaleType(text(mapped, 'sale_type')) ?? undefined,

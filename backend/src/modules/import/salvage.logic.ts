@@ -16,7 +16,7 @@ import { parseSaleType } from '../sales/sale-type.logic';
 export const IMPORT_WARNINGS_KEY = '__import_warnings';
 
 /** Optional live-sale fields that are cleared (never block) when their cell can't be read. */
-const OPTIONAL_FIELDS = ['activation_date', 'is_greenfield', 'status', 'customer_phone', 'mpu_id', 'postal_code', 'province_state'] as const;
+const OPTIONAL_FIELDS = ['activation_date', 'is_greenfield', 'status', 'customer_phone', 'customer_email', 'mpu_id', 'postal_code', 'province_state'] as const;
 
 export interface SalvageInput {
   clientCode: string | null;

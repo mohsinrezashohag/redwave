@@ -212,6 +212,16 @@ export function SaleDetailView({ id }: { id: string }) {
                     '—'
                   )}
                 </dd>
+                <dt>Email</dt>
+                <dd>
+                  {sale.customer_email ? (
+                    <a href={`mailto:${sale.customer_email}`}>{sale.customer_email}</a>
+                  ) : sale.customer_email_hidden ? (
+                    <span className={styles.muted}>Hidden (admins only)</span>
+                  ) : (
+                    '—'
+                  )}
+                </dd>
                 <dt>GPS location</dt>
                 <dd>
                   {sale.gps_location ? (

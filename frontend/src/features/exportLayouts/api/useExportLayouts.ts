@@ -6,7 +6,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../api/client';
 import { unwrap } from '../../../lib/query/unwrap';
 import { unwrapList } from '../../../lib/query/unwrapList';
-import type { ExportLayout, ExportRegistryEntry, ReviseExportLayoutBody, SaveExportLayoutBody } from '../exportLayouts.types';
+import type {
+  DeletedExportLayout,
+  ExportLayout,
+  ExportRegistryEntry,
+  ReviseExportLayoutBody,
+  SaveExportLayoutBody,
+} from '../exportLayouts.types';
 
 export const exportLayoutKeys = {
   all: ['export-layouts'] as const,
@@ -59,7 +65,20 @@ export function useSetExportLayoutInUse() {
     mutationFn: ({ id, inUse }: { id: string; inUse: boolean }) =>
       inUse
         ? unwrap<ExportLayout>(api.POST('/v1/export-layouts/{id}/activate', { params: { path: { id } } }))
-        : unwrap<ExportLayout>(api.DELETE('/v1/export-layouts/{id}', { params: { path: { id } } })),
+        : unwrap<ExportLayout>(api.POST('/v1/export-layouts/{id}/deactivate', { params: { path: { id } } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: exportLayoutKeys.all }),
+  });
+}
+
+/**
+ * Delete a layout (2026-12-28): it leaves the list for good. The server keeps it hidden so a statement issued
+ * with it still prints the same. Deleting the layout in use puts the report back on the built-in default.
+ */
+export function useDeleteExportLayout() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap<DeletedExportLayout>(api.DELETE('/v1/export-layouts/{id}', { params: { path: { id } } })),
     onSuccess: () => qc.invalidateQueries({ queryKey: exportLayoutKeys.all }),
   });
 }

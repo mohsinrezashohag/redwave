@@ -17,6 +17,7 @@
  */
 import { sumMoney } from '../../lib/format/money';
 import type { Sale, SaleItem } from './sales.types';
+import { splitCityRegion } from '../../lib/geo/regions';
 
 /** Core catalogue keys the bill prints as their own columns (is_system, so these keys are stable). */
 const TV_KEY = 'tv';
@@ -120,4 +121,19 @@ export function saleExportRowAccessor(behaviourByType: Map<string, string>): (sa
     cache.set(sale, row);
     return row;
   };
+}
+
+/**
+ * The customer's address in ONE cell, for the export's Address column (2026-12-28): "12 Main St, Winnipeg, MB
+ * R3C 1A1". An import leaves a blank part as '—', which is left out rather than printed. An old city stored as
+ * "Edmonton, AB" never prints the province twice.
+ */
+export function fullAddress(sale: Pick<Sale, 'street' | 'city' | 'province_state' | 'postal_code'>): string {
+  const part = (v: string | null | undefined) => {
+    const t = (v ?? '').trim();
+    return t === '' || t === '—' ? '' : t;
+  };
+  const city = part(splitCityRegion(sale.city, sale.province_state).city ?? sale.city);
+  const region = [part(sale.province_state), part(sale.postal_code)].filter(Boolean).join(' ');
+  return [part(sale.street), city, region].filter(Boolean).join(', ');
 }

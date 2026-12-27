@@ -12,6 +12,8 @@ import {
   MaxLength,
   MinLength,
   ValidateNested,
+  IsEmail,
+  ValidateIf,
 } from 'class-validator';
 import { SALE_TYPES, type SaleTypeKey } from '../sale-type.logic';
 
@@ -112,11 +114,24 @@ export class CreateSaleDto {
   @MaxLength(20)
   postal_code!: string;
 
-  @ApiPropertyOptional({ example: '(780) 581-7603', description: 'Customer phone, optional. Kept as written (max 30).' })
+  @ApiPropertyOptional({
+    example: '(780) 581-7603',
+    description: 'Customer phone. REQUIRED when a sale is entered by hand (422 without it); kept as written (max 30).',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(30)
   customer_phone?: string;
+
+  @ApiPropertyOptional({
+    example: 'jane.doe@example.com',
+    description: 'Customer email. REQUIRED when a sale is entered by hand (422 without it); max 200.',
+  })
+  @IsOptional()
+  @ValidateIf((o: { customer_email?: string }) => !!o.customer_email?.trim())
+  @IsEmail({}, { message: 'Enter a valid customer email address.' })
+  @MaxLength(200)
+  customer_email?: string;
 
   @ApiPropertyOptional({
     example: '49.895136, -97.138374',

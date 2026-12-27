@@ -122,7 +122,7 @@ export class SalesController {
     // The columns come from the Sales export layout in use (Administration → Export layouts), else the
     // default. The browser builds the file in that order under those headings.
     const [result, layout] = await Promise.all([this.sales.exportSales(dto, user), this.layouts.resolve('sales')]);
-    return { ...result, columns: layout.columns };
+    return { ...result, columns: layout.columns, layout_in_use: layout.id !== null };
   }
 
   @Get('exports/summary')

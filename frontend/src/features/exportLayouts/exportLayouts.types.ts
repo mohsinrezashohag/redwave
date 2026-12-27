@@ -12,3 +12,16 @@ export type ExportLayoutColumn = components['schemas']['ExportLayoutColumnRespon
 export type ExportRegistryEntry = components['schemas']['ExportRegistryEntryResponse'];
 export type SaveExportLayoutBody = components['schemas']['SaveExportLayoutDto'];
 export type ReviseExportLayoutBody = components['schemas']['ReviseExportLayoutDto'];
+export type DeletedExportLayout = components['schemas']['DeletedExportLayoutResponse'];
+export type ExportField = components['schemas']['ExportFieldResponse'];
+export type ExportFieldGroup = ExportField['group'];
+
+/** How the screen names each field group, in the order it lists them (2026-12-28). */
+export const FIELD_GROUP_LABELS: Record<ExportFieldGroup, string> = {
+  customer: 'Customer',
+  rep: 'Rep',
+  partner: 'Client (partner)',
+  sale: 'Sale',
+  money: 'Money',
+  expense: 'Expense',
+};
