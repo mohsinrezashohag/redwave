@@ -48,6 +48,9 @@ export class SaleEditRequestResponse {
   @ApiProperty({ type: String, nullable: true })
   rep_name!: string | null;
 
+  @ApiProperty({ type: String, nullable: true, format: 'uuid', description: "The sale's rep (they see their own customer's contact details)." })
+  rep_id!: string | null;
+
   @ApiProperty()
   requested_by!: string;
 

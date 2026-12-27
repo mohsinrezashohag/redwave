@@ -13568,6 +13568,11 @@ components:
         rep_name:
           type: string
           nullable: true
+        rep_id:
+          type: string
+          nullable: true
+          format: uuid
+          description: The sale's rep (they see their own customer's contact details).
         requested_by:
           type: string
         requested_by_name:
@@ -13616,6 +13621,7 @@ components:
         - sale_code
         - customer_name
         - rep_name
+        - rep_id
         - requested_by
         - requested_by_name
         - status

@@ -1035,6 +1035,8 @@ model SaleEditRequest {
   decided_by   String?   @db.Uuid
   decided_at   DateTime?
   created_at   DateTime  @default(now())
+  /// The request changes the customer phone or email (2026-12-28): only admins see, review and are told about it.
+  touches_contact Boolean @default(false)
 
   @@index([status])
   @@index([sale_id])

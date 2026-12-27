@@ -619,6 +619,63 @@ describe('SalesService.edit (the 5-day window, 2026-11-16)', () => {
   });
 });
 
+describe('customer phone and email: the sale\'s rep + admins only (2026-12-28)', () => {
+  const admin = (): AuthUser => ({ ...authUser(null), isSuperAdmin: true });
+  const created = async ({ data }: { data: Record<string, unknown> }) => ({
+    id: 'er1', ...data, note: null, decided_by: null, decided_at: null, created_at: new Date(),
+  });
+
+  it('a rep\'s request to fix the phone or email is flagged and goes to the admins only, not the manager', async () => {
+    const { service, prisma, emitter } = make(SELF);
+    prisma.sale.findFirst.mockResolvedValue(baseSale({ customer_phone: '204 555 0100' }));
+    prisma.rep.findUnique.mockResolvedValue({ field_manager_id: 'mgr-1' });
+    prisma.saleEditRequest.create.mockImplementation(created);
+    await service.requestEdit('s1', { customer_phone: '204 555 0199' }, authUser('rep-self'));
+    const data = (prisma.saleEditRequest.create.mock.calls[0][0] as { data: Record<string, unknown> }).data;
+    expect(data).toMatchObject({ changes: { customer_phone: '204 555 0199' }, touches_contact: true });
+    expect(emitter.emitMany).not.toHaveBeenCalledWith(['mgr-1'], expect.anything());
+    expect(emitter.emitRole).toHaveBeenCalledWith('Admin', expect.objectContaining({ eventType: 'sale_edit_requested' }));
+  });
+
+  it('a request that leaves the contact alone still goes to the manager', async () => {
+    const { service, prisma, emitter } = make(SELF);
+    prisma.sale.findFirst.mockResolvedValue(baseSale());
+    prisma.rep.findUnique.mockResolvedValue({ field_manager_id: 'mgr-1' });
+    prisma.saleEditRequest.create.mockImplementation(created);
+    await service.requestEdit('s1', { street: '9 New Rd' }, authUser('rep-self'));
+    expect((prisma.saleEditRequest.create.mock.calls[0][0] as { data: Record<string, unknown> }).data.touches_contact).toBe(false);
+    expect(emitter.emitMany).toHaveBeenCalledWith(['mgr-1'], expect.anything());
+  });
+
+  it('only an admin reviews a contact request; the list hides them from anyone else in the query', async () => {
+    const { service, prisma, tx } = make(ALL);
+    const req = { id: 'er1', sale_id: 's1', status: 'pending', changes: { customer_email: 'x@y.co' }, requested_by: 'rep-user', touches_contact: true };
+    tx.saleEditRequest.findUnique.mockResolvedValue(req);
+    prisma.saleEditRequest.findUnique.mockResolvedValue(req);
+    prisma.sale.findFirst.mockResolvedValue(baseSale());
+    await expect(service.approveEditRequest('er1', undefined, authUser(null))).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.rejectEditRequest('er1', undefined, authUser(null))).rejects.toBeInstanceOf(ForbiddenException);
+    expect(tx.saleEditRequest.update).not.toHaveBeenCalled();
+
+    prisma.saleEditRequest.findMany.mockResolvedValue([]);
+    prisma.saleEditRequest.count.mockResolvedValue(0);
+    await service.listEditRequests({}, authUser(null));
+    expect(prisma.saleEditRequest.findMany.mock.calls[0][0].where.AND).toContainEqual({ touches_contact: false });
+    await service.listEditRequests({}, admin());
+    const adminWhere = prisma.saleEditRequest.findMany.mock.calls[1][0].where;
+    expect(JSON.stringify(adminWhere)).not.toContain('touches_contact');
+  });
+
+  it('a direct edit of the phone or email is for admins only', async () => {
+    const { service, prisma, tx } = make(ALL);
+    prisma.sale.findFirst.mockResolvedValue(baseSale());
+    await expect(service.edit('s1', { customer_email: 'new@x.co' }, authUser(null))).rejects.toBeInstanceOf(ForbiddenException);
+    expect(tx.sale.update).not.toHaveBeenCalled();
+    await service.edit('s1', { customer_email: 'new@x.co' }, admin());
+    expect((tx.sale.update.mock.calls[0][0] as { data: Record<string, unknown> }).data.customer_email).toBe('new@x.co');
+  });
+});
+
 describe('rep edit requests (2026-11-16)', () => {
   it('stores ONLY the changed fields as a pending request and notifies the approvers', async () => {
     const { service, prisma, emitter } = make(SELF);
