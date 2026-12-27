@@ -18,6 +18,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { AvatarService } from '../../common/avatar/avatar.service';
+import { seesPrivateContact, touchesCustomerContact } from '../../common/privacy/private-contact';
 import { Prisma } from '@prisma/client';
 import { NOTIFICATION_EMITTER, NotificationEmitter } from '../../common/notifications/notification-emitter';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -718,6 +719,7 @@ export class SalesService {
     const { before, changes } = await this.prisma.$transaction(async (tx) => {
       const sale = await this.loadScoped(id, user, tx);
       const changes = diffSaleChanges(this.snapshotForDiff(sale), dto);
+      this.assertMayChangeContact(changes, user);
       await this.applyChanges(tx, sale, changes);
       return { before: sale, changes };
     });
@@ -730,6 +732,16 @@ export class SalesService {
       after: changes as Prisma.InputJsonValue,
     });
     return this.findOne(id, user);
+  }
+
+  /**
+   * The customer phone and email are changed directly only by an admin (2026-12-28). Anyone else with
+   * sales:edit cannot even see them; the sale's own rep fixes them through an edit request an admin approves.
+   */
+  private assertMayChangeContact(changes: object, user: AuthUser): void {
+    if (touchesCustomerContact(changes) && !seesPrivateContact(user)) {
+      throw new ForbiddenException('Only an admin can change the customer phone or email.');
+    }
   }
 
   /** The sale reduced to its editable fields, for the diff. */
@@ -873,8 +885,16 @@ export class SalesService {
     if (pending) {
       throw new ConflictException('An edit request for this sale is already waiting for a decision.');
     }
+    // A change to the customer phone or email goes to the admins only: a manager cannot see them. 2026-12-28
+    const touchesContact = touchesCustomerContact(changes);
     const request = await this.prisma.saleEditRequest.create({
-      data: { sale_id: id, requested_by: user.id, changes: changes as Prisma.InputJsonValue, status: 'pending' },
+      data: {
+        sale_id: id,
+        requested_by: user.id,
+        changes: changes as Prisma.InputJsonValue,
+        status: 'pending',
+        touches_contact: touchesContact,
+      },
     });
     await this.audit.log({
       actorId: user.id,
@@ -883,7 +903,9 @@ export class SalesService {
       action: 'create',
       after: { sale_id: id, fields: Object.keys(changes) },
     });
-    const rep = await this.prisma.rep.findUnique({ where: { id: sale.rep_id }, select: { field_manager_id: true } });
+    const rep = touchesContact
+      ? null
+      : await this.prisma.rep.findUnique({ where: { id: sale.rep_id }, select: { field_manager_id: true } });
     await this.notifyApprovers(rep?.field_manager_id ?? null, {
       eventType: 'sale_edit_requested',
       title: `Edit requested for sale ${sale.sale_code}`,
@@ -900,6 +922,8 @@ export class SalesService {
     const repIds = await this.scopeRepIds(user);
     const and: Prisma.SaleEditRequestWhereInput[] = [];
     if (repIds !== null) and.push({ sale: { rep_id: { in: repIds } } });
+    // A request changing the customer phone or email is for admins only (2026-12-28), filtered in the query.
+    if (!seesPrivateContact(user)) and.push({ touches_contact: false });
     if (query.status) and.push({ status: query.status });
     if (query.search) {
       and.push({
@@ -925,6 +949,7 @@ export class SalesService {
   async approveEditRequest(requestId: string, note: string | undefined, user: AuthUser) {
     const { request, sale, changes } = await this.prisma.$transaction(async (tx) => {
       const request = await this.loadPendingRequest(tx, requestId);
+      this.assertMayReview(request, user);
       const sale = await this.loadScoped(request.sale_id, user, tx);
       const changes = request.changes as SaleChanges;
       await this.applyChanges(tx, sale, changes);
@@ -948,6 +973,7 @@ export class SalesService {
 
   async rejectEditRequest(requestId: string, note: string | undefined, user: AuthUser) {
     const pending = await this.loadPendingRequest(this.prisma, requestId);
+    this.assertMayReview(pending, user);
     const sale = await this.loadScoped(pending.sale_id, user); // scope check (§5)
     const request = await this.prisma.saleEditRequest.update({
       where: { id: requestId },
@@ -962,6 +988,13 @@ export class SalesService {
     });
     await this.notifyEditDecided(request.requested_by, sale, 'rejected', note);
     return (await this.presentEditRequests([request]))[0];
+  }
+
+  /** Only an admin reviews a request that changes the customer phone or email (2026-12-28). */
+  private assertMayReview(request: { touches_contact: boolean }, user: AuthUser): void {
+    if (request.touches_contact && !seesPrivateContact(user)) {
+      throw new ForbiddenException('Only an admin can review a change to the customer phone or email.');
+    }
   }
 
   private async loadPendingRequest(db: Prisma.TransactionClient | PrismaService, id: string) {
@@ -1062,6 +1095,8 @@ export class SalesService {
         sale_code: sale?.sale_code ?? '',
         customer_name: sale?.customer_name ?? '',
         rep_name: sale?.rep?.full_name ?? null,
+        // The sale's rep: they see their own customer's phone and email in the request (2026-12-28).
+        rep_id: sale?.rep_id ?? null,
         requested_by: r.requested_by,
         requested_by_name: nameById.get(r.requested_by) ?? null,
         status: r.status,

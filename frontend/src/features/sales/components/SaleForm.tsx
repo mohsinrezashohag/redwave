@@ -202,6 +202,13 @@ export function SaleForm({ sale }: { sale?: Sale } = {}) {
   const create = useCreateSale();
   const edit = useEditSale();
   const requestEdit = useRequestSaleEdit();
+  // Who sees the customer phone and email (2026-12-28): admins and the sale's own rep, never a manager. A rep's
+  // fix goes to an admin as an edit request.
+  const contactHelp = editing
+    ? canEditPerm
+      ? undefined
+      : 'A change goes to an admin for approval.'
+    : "Only admins and the sale's rep can see it after the sale is saved.";
   const clients = useClients(canViewClients);
   const reps = useReps(canPickRep);
   const ownRep = useOwnRepCode(!canPickRep && !!repId && !editing);
@@ -394,7 +401,7 @@ export function SaleForm({ sale }: { sale?: Sale } = {}) {
           {/* The CUSTOMER's phone, so autofill must not drop the rep's own number in (§13.3 PrivateInput). */}
           {/* Admins only once saved (2026-12-27): anyone else edits the sale without seeing or changing it. */}
           {sale?.customer_phone_hidden ? (
-            <FormField label="Customer phone" help="Only admins can see or change the customer phone.">
+            <FormField label="Customer phone" help="Only admins and the sale's rep can see or change the customer phone.">
               <Input value="Hidden" disabled aria-label="Customer phone" />
             </FormField>
           ) : (
@@ -402,13 +409,13 @@ export function SaleForm({ sale }: { sale?: Sale } = {}) {
               label="Customer phone"
               required={!editing || !!sale?.customer_phone}
               error={errors.customer_phone?.message}
-              help={editing ? undefined : 'Only admins can see it after the sale is saved.'}
+              help={contactHelp}
             >
               <PrivateInput {...register('customer_phone')} type="tel" inputMode="tel" placeholder="(204) 555-0123" />
             </FormField>
           )}
           {sale?.customer_email_hidden ? (
-            <FormField label="Customer email" help="Only admins can see or change the customer email.">
+            <FormField label="Customer email" help="Only admins and the sale's rep can see or change the customer email.">
               <Input value="Hidden" disabled aria-label="Customer email" />
             </FormField>
           ) : (
@@ -416,7 +423,7 @@ export function SaleForm({ sale }: { sale?: Sale } = {}) {
               label="Customer email"
               required={!editing || !!sale?.customer_email}
               error={errors.customer_email?.message}
-              help={editing ? undefined : 'Only admins can see it after the sale is saved.'}
+              help={contactHelp}
             >
               <PrivateInput
                 {...register('customer_email')}

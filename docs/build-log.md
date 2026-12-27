@@ -3420,3 +3420,17 @@ Money) with Add all / Remove all per group; Saved layouts gets a confirmed Delet
 one-cell address (skips import '—' placeholders); a saved layout's columns all print on the PDF. Gate: backend
 1529 tests, typecheck, lint, build; contract export + gen:api; frontend build, lint, stylelint, 241 tests. Not
 checked in a browser. Operator: `prisma:deploy`.
+
+## Customer phone + email: the sale's rep sees them, fixes go to the admins (2026-12-28)
+
+**Why:** a rep may type a wrong number or email, so the selling rep must see them and be able to fix them; a
+manager or assistant manager still must not see them, and the fix must reach the admins.
+**Migration `20261228200000_sale_edit_request_contact`:** `sale_edit_requests.touches_contact` (backfilled from
+`changes`). **Backend:** `redactCustomerContact(body, ownRepId)` leaves a sale or edit request whose `rep_id` is
+the caller's rep untouched (edit requests now carry `rep_id`); everyone else but admins still sees them hidden.
+`requestEdit` flags a request touching the phone or email and notifies only Admin + Super Admin (not the field
+manager); `listEditRequests` filters such requests out in the query for a non-admin; approve / reject of one and a
+direct `edit` of the phone or email are 403 for a non-admin. Same 5-day window as every field (user decision).
+**Frontend:** wording only ("Only admins and the sale's rep can see it"; "A change goes to an admin for approval"
+on a rep's edit; "Hidden" for everyone else). Gate: backend 1535 tests, typecheck, lint, build; contract export +
+gen:api; frontend build, lint, stylelint, 241 tests. Not checked in a browser. Operator: `prisma:deploy`.

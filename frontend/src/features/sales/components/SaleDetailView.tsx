@@ -207,7 +207,7 @@ export function SaleDetailView({ id }: { id: string }) {
                   {sale.customer_phone ? (
                     <a href={`tel:${sale.customer_phone}`}>{sale.customer_phone}</a>
                   ) : sale.customer_phone_hidden ? (
-                    <span className={styles.muted}>Hidden (admins only)</span>
+                    <span className={styles.muted}>Hidden</span>
                   ) : (
                     '—'
                   )}
@@ -217,7 +217,7 @@ export function SaleDetailView({ id }: { id: string }) {
                   {sale.customer_email ? (
                     <a href={`mailto:${sale.customer_email}`}>{sale.customer_email}</a>
                   ) : sale.customer_email_hidden ? (
-                    <span className={styles.muted}>Hidden (admins only)</span>
+                    <span className={styles.muted}>Hidden</span>
                   ) : (
                     '—'
                   )}
