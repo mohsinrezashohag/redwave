@@ -8974,10 +8974,11 @@ paths:
       summary: Edit a saved export layout
       tags: *a354
     delete:
-      description: Requires settings:edit. Deactivates rather than deletes — an issued
-        statement may reference it, and that document must stay reproducible
-        (#2).
-      operationId: ExportLayoutController_deactivate_v1
+      description: Requires settings:edit. Removed from the list for good and never
+        chosen again. The record is kept, hidden, so a statement issued with it
+        still renders exactly as issued (#2). Deleting the layout in use puts
+        the report back on the built-in default.
+      operationId: ExportLayoutController_remove_v1
       parameters:
         - name: id
           required: true
@@ -8990,7 +8991,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ExportLayoutResponse"
+                $ref: "#/components/schemas/DeletedExportLayoutResponse"
         "400": *a347
         "401": *a348
         "403": *a349
@@ -8998,7 +8999,7 @@ paths:
         "409": *a351
         "422": *a352
       security: *a353
-      summary: Stop using an export layout
+      summary: Delete an export layout
       tags: *a354
   /v1/export-layouts/{id}/activate:
     post:
@@ -9026,6 +9027,33 @@ paths:
         "422": *a352
       security: *a353
       summary: Put a saved export layout in use
+      tags: *a354
+  /v1/export-layouts/{id}/deactivate:
+    post:
+      description: Requires settings:edit. The report then uses the built-in default
+        until a layout is put in use.
+      operationId: ExportLayoutController_deactivate_v1
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExportLayoutResponse"
+        "400": *a347
+        "401": *a348
+        "403": *a349
+        "404": *a350
+        "409": *a351
+        "422": *a352
+      security: *a353
+      summary: Stop using an export layout
       tags: *a354
   /v1/leaderboard:
     get:
@@ -12793,7 +12821,13 @@ components:
         customer_phone:
           type: string
           example: (780) 581-7603
-          description: Customer phone, optional. Kept as written (max 30).
+          description: Customer phone. REQUIRED when a sale is entered by hand (422
+            without it); kept as written (max 30).
+        customer_email:
+          type: string
+          example: jane.doe@example.com
+          description: Customer email. REQUIRED when a sale is entered by hand (422
+            without it); max 200.
         gps_location:
           type: string
           example: 49.895136, -97.138374
@@ -13019,6 +13053,10 @@ components:
           type: string
           nullable: true
           description: Customer phone, when given.
+        customer_email:
+          type: string
+          nullable: true
+          description: Customer email, when given (admins only).
         gps_location:
           type: string
           nullable: true
@@ -13033,6 +13071,10 @@ components:
           type: boolean
           description: True when this caller may not see the customer phone and one is on
             file (admins only, 2026-12-27).
+        customer_email_hidden:
+          type: boolean
+          description: True when this caller may not see the customer email and one is on
+            file (admins only, 2026-12-28).
         mpu_id:
           type: string
           nullable: true
@@ -13146,6 +13188,7 @@ components:
         - province_state
         - postal_code
         - customer_phone
+        - customer_email
         - gps_location
         - pc_id
         - mpu_id
@@ -13316,10 +13359,16 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/SaleExportColumnResponse"
+        layout_in_use:
+          type: boolean
+          description: True when a SAVED layout is in use (not the built-in default). The
+            PDF then prints exactly its columns, address and all; the default
+            PDF leaves the detail columns off (2026-12-28).
       required:
         - export
         - rows
         - columns
+        - layout_in_use
     SaleExportLogResponse:
       type: object
       properties:
@@ -13408,7 +13457,11 @@ components:
         customer_phone:
           type: string
           example: (780) 581-7603
-          description: Customer phone. An empty string clears it.
+          description: Customer phone. Cannot be cleared once set.
+        customer_email:
+          type: string
+          example: jane.doe@example.com
+          description: Customer email. Cannot be cleared once set.
         gps_location:
           type: string
           example: 49.895136, -97.138374
@@ -18672,11 +18725,22 @@ components:
         required:
           type: boolean
           description: Cannot be removed — the formulas or the row’s identity depend on it.
+        group:
+          type: string
+          enum:
+            - sale
+            - customer
+            - rep
+            - partner
+            - money
+            - expense
+          description: How the admin screen groups the field (display only).
       required:
         - key
         - label
         - money
         - required
+        - group
     ExportLayoutColumnResponse:
       type: object
       properties:
@@ -18810,6 +18874,19 @@ components:
       required:
         - name
         - columns
+    DeletedExportLayoutResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        was_in_use:
+          type: boolean
+          description: True when the deleted layout was in use; the report is back on the
+            built-in default.
+      required:
+        - id
+        - was_in_use
     LeaderboardWindowResponse:
       type: object
       properties:

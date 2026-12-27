@@ -178,7 +178,9 @@ describe('one layout in use per report, and editing', () => {
     });
     const moved = [...defaultLayout('statement')];
     const result = await service.revise('old', { name: 'Renamed', columns: moved }, user);
-    expect(prisma.exportLayout.update).not.toHaveBeenCalled();
+    // The old row is only marked replaced (hidden from the list); its name and columns are never rewritten (#2).
+    expect(prisma.exportLayout.update).toHaveBeenCalledTimes(1);
+    expect(prisma.exportLayout.update).toHaveBeenCalledWith({ where: { id: 'old' }, data: { replaced_by_id: 'layout-1', is_active: false } });
     expect(prisma.exportLayout.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { report_type: 'statement', client_id: 'client-1', is_active: true } }),
     );
@@ -222,6 +224,19 @@ describe('the registry surface', () => {
     });
   });
 
+  it('the sales default has ONE Address cell; its parts are offered to add split (2026-12-28)', () => {
+    const fields = defaultLayout('sales').map((c) => c.field);
+    expect(fields).toContain('address');
+    for (const part of ['street', 'city', 'province', 'postal_code']) expect(fields).not.toContain(part);
+    const { service } = make();
+    const sales = service.registry().find((r) => r.report_type === 'sales')!;
+    const keys = sales.fields.map((f) => f.key);
+    // Parts sit right under Address, and every field carries a group for the screen.
+    expect(keys.slice(keys.indexOf('address'), keys.indexOf('address') + 5)).toEqual(['address', 'street', 'city', 'province', 'postal_code']);
+    expect(sales.fields.find((f) => f.key === 'customer_email')!.group).toBe('customer');
+    expect(sales.fields.find((f) => f.key === 'rep_name')!.group).toBe('rep');
+  });
+
   it('the sales export offers the address and phone columns, so a layout can move them', () => {
     const { service } = make();
     const sales = service.registry().find((r) => r.report_type === 'sales')!;
@@ -239,5 +254,44 @@ describe('the registry surface', () => {
     expect(Object.keys(payroll.sample_row)).toContain('total_100');
     // The boundary is visible in what the picker can even offer.
     expect(payroll.fields.map((f) => f.key)).not.toContain('line_total');
+  });
+});
+
+describe('deleting a layout (2026-12-28)', () => {
+  const row = { id: 'l1', name: 'Mine', report_type: 'sales', client_id: null, columns: defaultLayout('sales'), is_active: true, deleted_at: null, replaced_by_id: null };
+
+  it('hides it for good (never erased, #2) and says whether it was in use', async () => {
+    const { service, prisma, audit } = make();
+    prisma.exportLayout.findUnique.mockResolvedValue(row);
+    await expect(service.remove('l1', user)).resolves.toEqual({ id: 'l1', was_in_use: true });
+    expect(prisma.exportLayout.update).toHaveBeenCalledWith({
+      where: { id: 'l1' },
+      data: { deleted_at: expect.any(Date), is_active: false },
+    });
+    expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'delete', entityId: 'l1' }));
+  });
+
+  it('a deleted layout is not found again; an old version asks for a reload', async () => {
+    const { service, prisma } = make();
+    prisma.exportLayout.findUnique.mockResolvedValue({ ...row, deleted_at: new Date() });
+    await expect(service.activate('l1', user)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.remove('l1', user)).rejects.toBeInstanceOf(NotFoundException);
+    prisma.exportLayout.findUnique.mockResolvedValue({ ...row, replaced_by_id: 'l2' });
+    await expect(service.revise('l1', { name: 'x', columns: defaultLayout('sales') }, user)).rejects.toThrow(/edited since/);
+  });
+
+  it('the list and the export never see deleted or replaced layouts', async () => {
+    const { service, prisma } = make();
+    await service.list('sales');
+    expect(prisma.exportLayout.findMany.mock.calls[0][0].where).toMatchObject({ deleted_at: null, replaced_by_id: null, report_type: 'sales' });
+    await service.resolve('sales');
+    expect(prisma.exportLayout.findMany.mock.calls[1][0].where).toMatchObject({ deleted_at: null, replaced_by_id: null, is_active: true });
+  });
+
+  it('an issued statement still reads its layout back after a delete (#2)', async () => {
+    const { service, prisma } = make();
+    const cols = defaultLayout('statement').filter((c) => c.field !== 'address');
+    prisma.exportLayout.findUnique.mockResolvedValue({ ...row, report_type: 'statement', columns: cols, deleted_at: new Date() });
+    await expect(service.resolveFrozen('statement', 'l1')).resolves.toEqual(cols);
   });
 });

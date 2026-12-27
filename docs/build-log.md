@@ -3370,3 +3370,53 @@ the kebab takes over past four), a File column, an Assign / Edit modal with an o
 deleted section; the rep's My Account Assets card shows View for their own assets. Tests: 7 new in
 `rep-equipment.service.spec.ts`. Gate: backend 1520 tests, typecheck, lint, build; contract export + gen:api;
 frontend build, lint, stylelint, 238 tests.
+
+## Customer phone required + customer email, admins only (2026-12-28)
+
+**Why:** the team asked (Shadman) for the customer phone to be mandatory and a customer email added, both
+visible to admins only (not managers or assistant managers). Both are required on a sale entered by hand;
+imports stay lenient (§14 #9: an import never fails), the same as PC ID.
+
+**Migration `20261228000000_sale_customer_email`:** `sales.customer_email TEXT` (nullable: older and imported
+sales have none). **Backend:** `SalesService.create` returns 422 without a phone or an email; `createWithinTx`
+(import) never asks. The email is stored trimmed and lower-cased. `sale-edit.logic#diffSaleChanges` now treats
+the phone like `pc_id` (a blank never clears it) and adds the email the same way. `private-contact#redactCustomerPhone`
+became `redactCustomerContact`, hiding both fields with their own `*_hidden` flag and masking both in edit-request
+diffs. The live-sales import gains an optional Email column (new cleaning type `email`: shape check, lower-cased;
+an unreadable value is left empty with a warning through the salvage list). The export-fields registry and the
+sales export carry an Email column. Phone and email are deliberately NOT searchable: a non-admin finding a sale by
+a value they cannot see would reveal it. **Frontend:** `SaleForm` requires both on a new sale (and on an edit
+only when the sale already has one), with an email shape check; a hidden value shows as a disabled "Hidden"
+field and is never sent. `SaleDetailView` gains an Email row; the live-sales template gains an Email column.
+Gate: backend 1523 tests, typecheck, lint, build; contract export + gen:api; frontend build, lint, stylelint,
+238 tests. Not checked in a browser. Operator: `prisma:deploy`.
+
+## Expense sheet .xlsx opened with a "found a problem" repair prompt (2026-12-28)
+
+**Cause:** the Receipt Status / Status dropdowns were set per cell, and exceljs 4.4's validation optimiser sorts
+addresses as TEXT ("R10" before "R7"), so once lines reached row 10 it wrote the same cell into two ranges
+(`R10` and `R7:R10`). Excel rejects overlapping validations and offers to repair. The PDF never had dropdowns.
+**Fix:** `writeLedgerXlsx` adds ONE validation per column per person block (`addRangeValidation`, a range key the
+optimiser writes as given), and the sheet declares `outlineLevelRow: 2`. Regression test reads the raw sheet XML
+and asserts no cell sits in two validations. **Rule:** never set `cell.dataValidation` cell by cell in exceljs;
+add a range. Gate: backend 1524 tests, typecheck, lint, build.
+
+## Export layouts: delete, one row per layout, grouped fields, one-cell Address (2026-12-28)
+
+**Why:** Naimur's team must set the export columns themselves (address first some days, rep or client name
+mandatory on others) and the screen got in the way: moving "the address" on the sales export meant moving four
+separate rows that also never printed on the PDF; each edit added a duplicate row to Saved layouts (old versions
+are kept for issued statements), so the copy in use was easy to lose; and there was no delete.
+**Migration `20261228100000_export_layout_delete`:** `export_layouts.deleted_at` + `replaced_by_id`, with a
+backfill from the audit log (`before_json.replaces`) so versions replaced before today leave the list too.
+**Backend:** `ExportLayoutService.remove` (`DELETE /v1/export-layouts/:id`) hides for good and returns
+`was_in_use`; "stop using" moved to `POST /:id/deactivate`. `revise` marks the old row `replaced_by_id`.
+`list`/`resolve` skip deleted and replaced rows; `activate`/`revise`/`deactivate`/`remove` answer 404 for a
+deleted one and 409 ("edited since, reload") for a replaced one; `resolveFrozen` still reads both (#2). The
+registry gives every field a `group` and lets a field sit out of the default (`notInDefault`): the sales export
+now defaults to one `address` cell, with Street / City / Province / Postal code offered right under it. The sales
+export response carries `layout_in_use`. **Frontend:** Available fields are grouped (Customer, Rep, Client, Sale,
+Money) with Add all / Remove all per group; Saved layouts gets a confirmed Delete; `fullAddress` builds the
+one-cell address (skips import '—' placeholders); a saved layout's columns all print on the PDF. Gate: backend
+1529 tests, typecheck, lint, build; contract export + gen:api; frontend build, lint, stylelint, 241 tests. Not
+checked in a browser. Operator: `prisma:deploy`.

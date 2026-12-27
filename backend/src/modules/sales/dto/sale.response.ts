@@ -169,6 +169,9 @@ export class SaleResponse {
   @ApiProperty({ type: String, nullable: true, description: 'Customer phone, when given.' })
   customer_phone!: string | null;
 
+  @ApiProperty({ type: String, nullable: true, description: 'Customer email, when given (admins only).' })
+  customer_email!: string | null;
+
   @ApiProperty({ type: String, nullable: true, example: '49.895136, -97.138374', description: 'Customer GPS location, as typed.' })
   gps_location!: string | null;
 
@@ -180,6 +183,12 @@ export class SaleResponse {
     description: "True when this caller may not see the customer phone and one is on file (admins only, 2026-12-27).",
   })
   customer_phone_hidden?: boolean;
+
+  @ApiProperty({
+    required: false,
+    description: 'True when this caller may not see the customer email and one is on file (admins only, 2026-12-28).',
+  })
+  customer_email_hidden?: boolean;
 
   @ApiProperty({ type: String, nullable: true })
   mpu_id!: string | null;

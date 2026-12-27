@@ -16,7 +16,7 @@
  * to capture the layout at issue time; a re-render then reads the FROZEN id off the document, never
  * today's configuration. That is why changing a layout can never alter a historical statement.
  */
-import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../rbac/auth-user.type';
@@ -66,6 +66,7 @@ export class ExportLayoutService {
         label: f.label,
         money: f.money === true,
         required: f.required === true,
+        group: f.group,
       })),
       default_columns: defaultLayout(type),
       sample_row: sampleRow(type),
@@ -73,9 +74,12 @@ export class ExportLayoutService {
     }));
   }
 
+  /** Shown, editable and choosable: not deleted and not replaced by a newer version (2026-12-28). */
+  private static readonly LIVE = { deleted_at: null, replaced_by_id: null } as const;
+
   async list(reportType?: string) {
     const rows = await this.prisma.exportLayout.findMany({
-      where: reportType ? { report_type: reportType } : {},
+      where: { ...ExportLayoutService.LIVE, ...(reportType ? { report_type: reportType } : {}) },
       orderBy: [{ report_type: 'asc' }, { created_at: 'desc' }],
     });
     return rows.map((r) => ({
@@ -153,14 +157,11 @@ export class ExportLayoutService {
    * in use.
    */
   async revise(id: string, dto: ReviseExportLayoutDto, user: AuthUser) {
-    const row = await this.prisma.exportLayout.findUnique({ where: { id } });
-    if (!row) {
-      throw new NotFoundException('Export layout not found');
-    }
+    const row = await this.liveRow(id);
     const columns = this.checked(row.report_type, dto.columns);
     const created = await this.prisma.$transaction(async (tx) => {
       await this.deactivateScope(tx, row.report_type, row.client_id);
-      return tx.exportLayout.create({
+      const next = await tx.exportLayout.create({
         data: {
           name: dto.name,
           report_type: row.report_type,
@@ -169,6 +170,9 @@ export class ExportLayoutService {
           created_by: user.id,
         },
       });
+      // The old version leaves the list (one row per layout on screen) but is kept for issued statements.
+      await tx.exportLayout.update({ where: { id: row.id }, data: { replaced_by_id: next.id, is_active: false } });
+      return next;
     });
     await this.audit.log({
       actorId: user.id,
@@ -183,10 +187,7 @@ export class ExportLayoutService {
 
   /** Put a saved layout back in use (switching off the one in use for its scope). */
   async activate(id: string, user: AuthUser) {
-    const row = await this.prisma.exportLayout.findUnique({ where: { id } });
-    if (!row) {
-      throw new NotFoundException('Export layout not found');
-    }
+    const row = await this.liveRow(id);
     const columns = this.checked(row.report_type, parseColumns(row.columns));
     const updated = await this.prisma.$transaction(async (tx) => {
       await this.deactivateScope(tx, row.report_type, row.client_id);
@@ -209,10 +210,7 @@ export class ExportLayoutService {
    * leaving history intact.
    */
   async deactivate(id: string, user: AuthUser) {
-    const row = await this.prisma.exportLayout.findUnique({ where: { id } });
-    if (!row) {
-      throw new NotFoundException('Export layout not found');
-    }
+    const row = await this.liveRow(id);
     const updated = await this.prisma.exportLayout.update({ where: { id }, data: { is_active: false } });
     await this.audit.log({
       actorId: user.id,
@@ -226,12 +224,42 @@ export class ExportLayoutService {
   }
 
   /**
+   * Delete a layout (2026-12-28): it leaves the list for good and is never chosen for an export again. The row
+   * is KEPT, hidden, because a statement issued with it must still render exactly as issued (#2). Deleting
+   * the layout in use puts the report back on the built-in default.
+   */
+  async remove(id: string, user: AuthUser) {
+    const row = await this.liveRow(id);
+    await this.prisma.exportLayout.update({ where: { id }, data: { deleted_at: new Date(), is_active: false } });
+    await this.audit.log({
+      actorId: user.id,
+      entityType: 'export_layouts',
+      entityId: id,
+      action: 'delete',
+      before: { name: row.name, report_type: row.report_type, is_active: row.is_active },
+    });
+    return { id, was_in_use: row.is_active };
+  }
+
+  /** A layout the screen may act on: 404 when missing or deleted, 409 when an edit already replaced it. */
+  private async liveRow(id: string) {
+    const row = await this.prisma.exportLayout.findUnique({ where: { id } });
+    if (!row || row.deleted_at) {
+      throw new NotFoundException('Export layout not found');
+    }
+    if (row.replaced_by_id) {
+      throw new ConflictException('This layout was edited since. Reload the page and use the latest version.');
+    }
+    return row;
+  }
+
+  /**
    * The layout to use for a report RIGHT NOW: the client's own active layout, else the report-wide one,
    * else the built-in default. Most specific wins, matching every other scoped lookup in the system.
    */
   async resolve(reportType: ReportType, clientId?: string | null): Promise<{ id: string | null; columns: LayoutColumn[] }> {
     const rows = await this.prisma.exportLayout.findMany({
-      where: { report_type: reportType, is_active: true },
+      where: { report_type: reportType, is_active: true, ...ExportLayoutService.LIVE },
       orderBy: { created_at: 'desc' },
     });
     const forClient = clientId ? rows.find((r) => r.client_id === clientId) : undefined;

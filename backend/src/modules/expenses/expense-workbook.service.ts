@@ -294,6 +294,18 @@ const listRule = (values: string[]): ExcelJS.DataValidation => ({
   formulae: [`"${values.join(',')}"`],
 });
 
+/**
+ * One validation over a column range, written exactly as given. exceljs has `worksheet.dataValidations` at
+ * runtime but leaves it out of its typings.
+ */
+function addRangeValidation(ws: ExcelJS.Worksheet, col: number, from: number, to: number, rule: ExcelJS.DataValidation): void {
+  const letter = colLetter(col);
+  (ws as unknown as { dataValidations: { add(address: string, v: ExcelJS.DataValidation): void } }).dataValidations.add(
+    `${letter}${from}:${letter}${to}`,
+    rule,
+  );
+}
+
 /** 'YYYY-MM-DD' → 'Dec 15, 2026'. */
 function prettyDate(iso: string): string {
   const d = new Date(`${iso}T00:00:00.000Z`);
@@ -347,7 +359,8 @@ async function writeLedgerXlsx(
   wb.creator = 'Redwave';
   const ws = wb.addWorksheet('Expense sheet', {
     views: [{ state: 'frozen', ySplit: HEADER_ROW }],
-    properties: { outlineProperties: { summaryBelow: true, summaryRight: false } },
+    // Declare the deepest outline level the rows use (2: expense lines), so the 1 2 3 buttons match.
+    properties: { outlineLevelRow: 2, outlineProperties: { summaryBelow: true, summaryRight: false } },
     pageSetup: {
       orientation: 'landscape',
       fitToPage: true,
@@ -418,11 +431,13 @@ async function writeLedgerXlsx(
         for (let c = FIRST_AMOUNT_COL; c < FIRST_AMOUNT_COL + AMOUNT_KEYS.length; c += 1) row.getCell(c).numFmt = AMOUNT_FMT;
         row.getCell(FIRST_AMOUNT_COL + AMOUNT_KEYS.length - 1).font = { bold: true };
         if (url) row.getCell(17).font = LINK_FONT;
-        row.getCell(18).dataValidation = listRule(RECEIPT_STATUS_OPTIONS);
-        row.getCell(19).dataValidation = listRule(STATUS_OPTIONS);
         row.eachCell({ includeEmpty: true }, (cell) => (cell.border = { bottom: { style: 'hair', color: { argb: 'FFD5DAE1' } } }));
       }
       const last = ws.lastRow!.number;
+      // One dropdown per column over the block's rows, never per cell: exceljs 4.4 merges per-cell rules after
+      // sorting addresses as text ("R10" before "R7") and writes OVERLAPPING ranges, which Excel repairs.
+      addRangeValidation(ws, 18, personFirst, last, listRule(RECEIPT_STATUS_OPTIONS));
+      addRangeValidation(ws, 19, personFirst, last, listRule(STATUS_OPTIONS));
       totalsRow(ws, `${person.agentName} total`, person.total, personFirst, last, 1, SUBTOTAL_FILL, { bold: true });
     }
 

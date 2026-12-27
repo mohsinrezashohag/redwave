@@ -55,8 +55,15 @@ const SELF = '__self__';
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const REGION_OPTIONS = regionOptions();
 
-// requirePcId: a new sale, or an edit of a sale that already has one (it can be changed, never removed).
-const makeSchema = (requireRep: boolean, requirePcId: boolean) =>
+// Each required field: a new sale, or an edit of a sale that already has one (changed, never removed). The
+// customer phone and email are required since 2026-12-28; a value hidden from this caller is not on the form.
+interface Required {
+  pcId: boolean;
+  phone: boolean;
+  email: boolean;
+}
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const makeSchema = (requireRep: boolean, req: Required) =>
   z
     .object({
       client_id: z.string().uuid({ message: 'Select a client' }),
@@ -70,6 +77,7 @@ const makeSchema = (requireRep: boolean, requirePcId: boolean) =>
       city_other: z.string().max(100).optional(),
       postal_code: z.string().min(1, 'Required').max(20),
       customer_phone: z.string().max(30, 'Use 30 characters or fewer').optional(),
+      customer_email: z.string().max(200, 'Use 200 characters or fewer').optional(),
       gps_location: z.string().max(200, 'Use 200 characters or fewer').optional(),
       pc_id: z.string().max(60, 'Use 60 characters or fewer'),
       mpu_id: z.string().max(100).optional(),
@@ -80,8 +88,17 @@ const makeSchema = (requireRep: boolean, requirePcId: boolean) =>
       if (v.city_choice === OTHER_CITY && !v.city_other?.trim()) {
         ctx.addIssue({ code: 'custom', path: ['city_other'], message: 'Enter the city' });
       }
-      if (requirePcId && !v.pc_id.trim()) {
+      if (req.pcId && !v.pc_id.trim()) {
         ctx.addIssue({ code: 'custom', path: ['pc_id'], message: 'Enter the PC ID or order number' });
+      }
+      if (req.phone && !v.customer_phone?.trim()) {
+        ctx.addIssue({ code: 'custom', path: ['customer_phone'], message: "Enter the customer's phone number" });
+      }
+      const email = v.customer_email?.trim() ?? '';
+      if (req.email && !email) {
+        ctx.addIssue({ code: 'custom', path: ['customer_email'], message: "Enter the customer's email address" });
+      } else if (email && !EMAIL.test(email)) {
+        ctx.addIssue({ code: 'custom', path: ['customer_email'], message: 'Enter a valid email address' });
       }
       if (requireRep && !v.rep_id) {
         ctx.addIssue({ code: 'custom', path: ['rep_id'], message: 'Select the rep who made this sale' });
@@ -107,6 +124,7 @@ function defaultsFor(sale: Sale | undefined, selfRepId: string | null): FormValu
       city_other: '',
       postal_code: '',
       customer_phone: '',
+      customer_email: '',
       gps_location: '',
       pc_id: '',
       mpu_id: '',
@@ -130,6 +148,7 @@ function defaultsFor(sale: Sale | undefined, selfRepId: string | null): FormValu
     city_other: listed ? '' : sale.city,
     postal_code: sale.postal_code,
     customer_phone: sale.customer_phone ?? '',
+    customer_email: sale.customer_email ?? '',
     gps_location: sale.gps_location ?? '',
     pc_id: sale.pc_id ?? '',
     mpu_id: sale.mpu_id ?? '',
@@ -153,8 +172,12 @@ function changedFields(sale: Sale, v: FormValues): UpdateSaleBody {
   if (city !== sale.city) body.city = city;
   if (v.province_state !== sale.province_state) body.province_state = v.province_state;
   if (v.postal_code.trim() !== sale.postal_code) body.postal_code = v.postal_code.trim();
-  // An emptied phone is sent as '' so the server clears it.
-  if ((v.customer_phone ?? '').trim() !== (sale.customer_phone ?? '')) body.customer_phone = (v.customer_phone ?? '').trim();
+  // The customer phone and email are required (2026-12-28): a value is sent only when set or changed, never
+  // to clear one. A value hidden from this caller is blank on the form, so it is never sent at all.
+  const phone = (v.customer_phone ?? '').trim();
+  if (phone && phone !== (sale.customer_phone ?? '')) body.customer_phone = phone;
+  const email = (v.customer_email ?? '').trim().toLowerCase();
+  if (email && email !== (sale.customer_email ?? '')) body.customer_email = email;
   if ((v.gps_location ?? '').trim() !== (sale.gps_location ?? '')) body.gps_location = (v.gps_location ?? '').trim();
   if (v.pc_id.trim() && v.pc_id.trim() !== (sale.pc_id ?? '')) body.pc_id = v.pc_id.trim();
   if (v.sale_type !== (sale.sale_type ?? 'regular')) body.sale_type = v.sale_type;
@@ -185,7 +208,13 @@ export function SaleForm({ sale }: { sale?: Sale } = {}) {
   const productTypes = useProductTypes('all', canViewClients);
 
   const { control, register, handleSubmit, watch, setValue, formState } = useForm<FormValues>({
-    resolver: zodResolver(makeSchema(requireRep, !editing || !!sale?.pc_id)),
+    resolver: zodResolver(
+      makeSchema(requireRep, {
+        pcId: !editing || !!sale?.pc_id,
+        phone: !editing || (!!sale?.customer_phone && !sale.customer_phone_hidden),
+        email: !editing || (!!sale?.customer_email && !sale.customer_email_hidden),
+      }),
+    ),
     defaultValues: defaultsFor(sale, repId),
   });
   const errors = formState.errors;
@@ -254,6 +283,7 @@ export function SaleForm({ sale }: { sale?: Sale } = {}) {
         province_state: values.province_state,
         postal_code: values.postal_code,
         customer_phone: values.customer_phone?.trim() || undefined,
+        customer_email: values.customer_email?.trim().toLowerCase() || undefined,
         gps_location: values.gps_location?.trim() || undefined,
         pc_id: values.pc_id.trim(),
         mpu_id: values.mpu_id || undefined,
@@ -370,10 +400,31 @@ export function SaleForm({ sale }: { sale?: Sale } = {}) {
           ) : (
             <FormField
               label="Customer phone"
+              required={!editing || !!sale?.customer_phone}
               error={errors.customer_phone?.message}
-              help={editing ? 'Optional.' : 'Optional. Only admins can see it after the sale is saved.'}
+              help={editing ? undefined : 'Only admins can see it after the sale is saved.'}
             >
               <PrivateInput {...register('customer_phone')} type="tel" inputMode="tel" placeholder="(204) 555-0123" />
+            </FormField>
+          )}
+          {sale?.customer_email_hidden ? (
+            <FormField label="Customer email" help="Only admins can see or change the customer email.">
+              <Input value="Hidden" disabled aria-label="Customer email" />
+            </FormField>
+          ) : (
+            <FormField
+              label="Customer email"
+              required={!editing || !!sale?.customer_email}
+              error={errors.customer_email?.message}
+              help={editing ? undefined : 'Only admins can see it after the sale is saved.'}
+            >
+              <PrivateInput
+                {...register('customer_email')}
+                type="email"
+                inputMode="email"
+                placeholder="name@example.com"
+                maxLength={200}
+              />
             </FormField>
           )}
           {/* Typed, not read from the device: many sales are made over the phone (2026-12-27). */}

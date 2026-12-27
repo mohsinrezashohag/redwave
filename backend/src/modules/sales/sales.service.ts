@@ -144,6 +144,7 @@ const EDIT_LABELS: Record<string, string> = {
   province_state: 'Province/State',
   postal_code: 'Postal code',
   customer_phone: 'Phone',
+  customer_email: 'Email',
   gps_location: 'GPS location',
   pc_id: 'PC ID / order number',
   activation_date: 'Activation date',
@@ -243,6 +244,7 @@ export class SalesService {
       province_state: dto.province_state,
       postal_code: dto.postal_code,
       customer_phone: dto.customer_phone?.trim() || null,
+      customer_email: dto.customer_email?.trim().toLowerCase() || null,
       gps_location: dto.gps_location?.trim() || null,
       pc_id: dto.pc_id?.trim() || null,
       mpu_id: dto.mpu_id ?? null,
@@ -341,6 +343,13 @@ export class SalesService {
     // so the rule lives here and not in the shared resolveSaleCreate.
     if (!dto.pc_id?.trim()) {
       throw new UnprocessableEntityException('Enter the PC ID or order number for this sale.');
+    }
+    // The customer phone and email are required on a sale entered by hand too (2026-12-28); imports stay lenient.
+    if (!dto.customer_phone?.trim()) {
+      throw new UnprocessableEntityException("Enter the customer's phone number.");
+    }
+    if (!dto.customer_email?.trim()) {
+      throw new UnprocessableEntityException("Enter the customer's email address.");
     }
     const resolved = await this.resolveSaleCreate(this.prisma, dto, user, {
       requireValidation: await this.requiresManagerValidation(),
@@ -734,6 +743,7 @@ export class SalesService {
       province_state: sale.province_state,
       postal_code: sale.postal_code,
       customer_phone: sale.customer_phone,
+      customer_email: sale.customer_email,
       gps_location: sale.gps_location,
       pc_id: sale.pc_id,
       activation_date: sale.activation_date,
@@ -806,6 +816,7 @@ export class SalesService {
         province_state: changes.province_state,
         postal_code: changes.postal_code,
         customer_phone: changes.customer_phone,
+        customer_email: changes.customer_email,
         gps_location: changes.gps_location,
         pc_id: changes.pc_id,
         activation_date:

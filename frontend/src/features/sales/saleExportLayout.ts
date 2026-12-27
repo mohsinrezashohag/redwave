@@ -17,7 +17,15 @@ export interface LayoutColumn {
   header?: string | null;
 }
 
-export function applySaleExportLayout<Row>(columns: KeyedColumn<Row>[], layout: LayoutColumn[] | undefined): ExportColumn<Row>[] {
+/**
+ * `savedLayout`: a layout someone SAVED is in use (not the built-in default). Its PDF then prints exactly the
+ * columns it names, address and all (2026-12-28). The default keeps the detail columns off the printed page.
+ */
+export function applySaleExportLayout<Row>(
+  columns: KeyedColumn<Row>[],
+  layout: LayoutColumn[] | undefined,
+  savedLayout = false,
+): ExportColumn<Row>[] {
   if (!layout || layout.length === 0) return columns;
   const byKey = new Map(columns.map((c) => [c.key, c]));
   const out: ExportColumn<Row>[] = [];
@@ -25,7 +33,9 @@ export function applySaleExportLayout<Row>(columns: KeyedColumn<Row>[], layout: 
     const col = byKey.get(l.field);
     if (!col) continue;
     const header = l.header?.trim();
-    out.push(header ? { ...col, header } : col);
+    const shaped = header ? { ...col, header } : { ...col };
+    if (savedLayout) delete shaped.pdf;
+    out.push(shaped);
   }
   return out.length > 0 ? out : columns;
 }

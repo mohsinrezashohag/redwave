@@ -1,8 +1,8 @@
 /**
- * Who may read PRIVATE CONTACT DETAILS: a rep's phone and email, and a sale's customer phone (Redwave,
+ * Who may read PRIVATE CONTACT DETAILS: a rep's phone and email, and a sale's customer phone and email (Redwave,
  * 2026-12-27: "admin access only, not for manager or assistant manager"). The gate is `hrm:edit`, held by
  * Admin and Super Admin by default, the same gate the rep record's PII already uses (`toRepView`). A rep still
- * sees their OWN phone and email through their own profile; a customer phone is admins only, even for the rep
+ * sees their OWN phone and email through their own profile; a customer phone or email is admins only, even for the rep
  * who typed it in.
  */
 import { AuthUser } from '../rbac/auth-user.type';
@@ -18,23 +18,29 @@ export const HIDDEN_VALUE = 'Hidden (admins only)';
 const isPlain = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && Object.getPrototypeOf(v) === Object.prototype;
 
+/** The customer contact fields on a sale that only admins see (phone 2026-12-27, email 2026-12-28). */
+export const CUSTOMER_CONTACT_FIELDS = ['customer_phone', 'customer_email'] as const;
+
 /**
- * Strip a sale's customer phone from any response shape, PURE and non-mutating: a sale (or page / list of
- * sales), an edit request's `changes`, and its `diff` rows. A sale whose phone was hidden carries
- * `customer_phone_hidden: true`, so the screen can say so instead of showing an empty field.
+ * Strip a sale's customer phone and email from any response shape, PURE and non-mutating: a sale (or page /
+ * list of sales), an edit request's `changes`, and its `diff` rows. A sale whose value was hidden carries
+ * `customer_phone_hidden` / `customer_email_hidden: true`, so the screen can say so instead of showing an
+ * empty field.
  */
-export function redactCustomerPhone<T>(value: T): T {
+export function redactCustomerContact<T>(value: T): T {
+  const fields: readonly string[] = CUSTOMER_CONTACT_FIELDS;
   const walk = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(walk);
     if (!isPlain(v)) return v;
     const out: Record<string, unknown> = {};
     for (const [k, child] of Object.entries(v)) out[k] = walk(child);
-    if ('customer_phone' in out) {
-      const had = out.customer_phone !== null && out.customer_phone !== undefined;
-      out.customer_phone = null;
-      if ('sale_code' in out) out.customer_phone_hidden = had;
+    for (const field of fields) {
+      if (!(field in out)) continue;
+      const had = out[field] !== null && out[field] !== undefined;
+      out[field] = null;
+      if ('sale_code' in out) out[`${field}_hidden`] = had;
     }
-    if (out.field === 'customer_phone' && ('before' in out || 'after' in out)) {
+    if (typeof out.field === 'string' && fields.includes(out.field) && ('before' in out || 'after' in out)) {
       if (out.before !== null && out.before !== undefined) out.before = HIDDEN_VALUE;
       if (out.after !== null && out.after !== undefined) out.after = HIDDEN_VALUE;
     }

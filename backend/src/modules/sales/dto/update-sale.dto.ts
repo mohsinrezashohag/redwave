@@ -12,6 +12,7 @@ import {
   MinLength,
   ValidateIf,
   ValidateNested,
+  IsEmail,
 } from 'class-validator';
 import { SALE_TYPES, type SaleTypeKey } from '../sale-type.logic';
 import { REGION_CODES } from '../../../common/geo/regions';
@@ -72,11 +73,18 @@ export class UpdateSaleDto {
   @MaxLength(20)
   postal_code?: string;
 
-  @ApiPropertyOptional({ example: '(780) 581-7603', description: 'Customer phone. An empty string clears it.' })
+  @ApiPropertyOptional({ example: '(780) 581-7603', description: 'Customer phone. Cannot be cleared once set.' })
   @IsOptional()
   @IsString()
   @MaxLength(30)
   customer_phone?: string;
+
+  @ApiPropertyOptional({ example: 'jane.doe@example.com', description: 'Customer email. Cannot be cleared once set.' })
+  @IsOptional()
+  @ValidateIf((o: { customer_email?: string }) => !!o.customer_email?.trim())
+  @IsEmail({}, { message: 'Enter a valid customer email address.' })
+  @MaxLength(200)
+  customer_email?: string;
 
   @ApiPropertyOptional({ example: '49.895136, -97.138374', description: 'Customer GPS location. An empty string clears it.' })
   @IsOptional()

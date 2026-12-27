@@ -91,6 +91,8 @@ const createDto = {
   province_state: 'MB',
   postal_code: 'R0R0R0',
   pc_id: 'ORD-1',
+  customer_phone: '(204) 555-0100',
+  customer_email: 'Jane@Example.com',
   items: [{ product_id: 'p1' }],
 };
 
@@ -99,6 +101,13 @@ describe('SalesService.create', () => {
     const { service, prisma } = make(ALL);
     await expect(service.create({ ...createDto, pc_id: '  ' }, authUser('rep-self'))).rejects.toThrow(/PC ID or order number/);
     await expect(service.create({ ...createDto, pc_id: undefined }, authUser('rep-self'))).rejects.toThrow(/PC ID or order number/);
+    expect(prisma.sale.create).not.toHaveBeenCalled();
+  });
+
+  it('requires the customer phone and email on a sale entered by hand (2026-12-28)', async () => {
+    const { service, prisma } = make(ALL);
+    await expect(service.create({ ...createDto, customer_phone: ' ' }, authUser('rep-self'))).rejects.toThrow(/phone number/);
+    await expect(service.create({ ...createDto, customer_email: undefined }, authUser('rep-self'))).rejects.toThrow(/email address/);
     expect(prisma.sale.create).not.toHaveBeenCalled();
   });
 
@@ -296,6 +305,17 @@ describe('SalesService.createWithinTx (composable inside the Import commit — I
     expect(prisma.sale.create).not.toHaveBeenCalled(); // nothing escapes the batch transaction
     expect(dataArg(tx).import_batch_id).toBe('batch-9'); // IMP-008 provenance
     expect(dataArg(tx).status).toBe('validated'); // live sale, validated at submit (2026-11-28) — NOT 'historical'
+  });
+
+  it('an import needs no customer phone, email or PC ID; a given email is stored lower-cased (2026-12-28)', async () => {
+    const { service, tx } = arrange();
+    const bare = { ...dto, customer_phone: undefined, customer_email: undefined, pc_id: undefined };
+    await service.createWithinTx(tx as never, bare, authUser(null));
+    expect(dataArg(tx)).toMatchObject({ customer_phone: null, customer_email: null, pc_id: null });
+
+    const again = arrange();
+    await again.service.createWithinTx(again.tx as never, dto, authUser(null));
+    expect(dataArg(again.tx)).toMatchObject({ customer_email: 'jane@example.com' });
   });
 
   it('leaves commission snapshots NULL — importing a sale writes NO commission (#2/#5)', async () => {

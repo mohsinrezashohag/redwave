@@ -19,8 +19,21 @@
 
 export type ReportType = 'payroll' | 'statement' | 'sales' | 'expenses';
 
+/**
+ * How the admin screen groups the fields (2026-12-28), so a whole set (the customer's details, say) is easy
+ * to include or leave out. Display only: it changes nothing about validation.
+ */
+export type FieldGroup = 'sale' | 'customer' | 'rep' | 'partner' | 'money' | 'expense';
+export const FIELD_GROUPS: readonly FieldGroup[] = ['sale', 'customer', 'rep', 'partner', 'money', 'expense'];
+
 export interface ExportField {
   key: string;
+  group: FieldGroup;
+  /**
+   * Left out of the built-in default layout; still offered to add (2026-12-28: the sales export shows one
+   * Address cell by default, its parts are there for whoever wants them split).
+   */
+  notInDefault?: boolean;
   /** The default column heading. A layout may rename it. */
   label: string;
   /** Money columns are the ones the SUBTOTAL strip sums — they must stay contiguous and present. */
@@ -52,23 +65,23 @@ const PAYROLL: ReportDefinition = {
   label: "Payroll report (Redwave's workbook)",
   hasFormulaStrip: true,
   fields: [
-    { key: 'sale_date', label: 'Sale Date', required: true },
-    { key: 'rep_external_code', label: 'Agent ID', required: true },
-    { key: 'rep_name', label: 'Agent (Normalized)' },
-    { key: 'customer_name', label: 'Customer', required: true },
-    { key: 'address', label: 'Address' },
-    { key: 'channel', label: 'Channel' },
-    { key: 'product_name', label: 'Product' },
-    { key: 'has_internet', label: 'Internet' },
-    { key: 'has_tv', label: 'TV' },
-    { key: 'has_home_phone', label: 'Home Phone' },
-    { key: 'internet_rate', label: 'Internet Rate', money: true },
-    { key: 'tv_rate', label: 'TV Rate', money: true },
-    { key: 'hp_rate', label: 'HP Rate', money: true },
-    { key: 'greenfield', label: 'Greenfield', money: true },
-    { key: 'spiff', label: 'Spiff', money: true },
-    { key: 'other_total', label: 'Other', money: true },
-    { key: 'total_100', label: 'Total', money: true, required: true },
+    { key: 'sale_date', group: 'sale', label: 'Sale Date', required: true },
+    { key: 'rep_external_code', group: 'rep', label: 'Agent ID', required: true },
+    { key: 'rep_name', group: 'rep', label: 'Agent (Normalized)' },
+    { key: 'customer_name', group: 'customer', label: 'Customer', required: true },
+    { key: 'address', group: 'customer', label: 'Address' },
+    { key: 'channel', group: 'partner', label: 'Channel' },
+    { key: 'product_name', group: 'sale', label: 'Product' },
+    { key: 'has_internet', group: 'sale', label: 'Internet' },
+    { key: 'has_tv', group: 'sale', label: 'TV' },
+    { key: 'has_home_phone', group: 'sale', label: 'Home Phone' },
+    { key: 'internet_rate', group: 'money', label: 'Internet Rate', money: true },
+    { key: 'tv_rate', group: 'money', label: 'TV Rate', money: true },
+    { key: 'hp_rate', group: 'money', label: 'HP Rate', money: true },
+    { key: 'greenfield', group: 'money', label: 'Greenfield', money: true },
+    { key: 'spiff', group: 'money', label: 'Spiff', money: true },
+    { key: 'other_total', group: 'money', label: 'Other', money: true },
+    { key: 'total_100', group: 'money', label: 'Total', money: true, required: true },
   ],
 };
 
@@ -80,24 +93,24 @@ const STATEMENT: ReportDefinition = {
   label: 'Client statement',
   hasFormulaStrip: true,
   fields: [
-    { key: 'sale_date', label: 'Sale Date', required: true },
-    { key: 'rep_external_code', label: 'Agent ID', required: true },
-    { key: 'rep_name', label: 'Agent Name' },
-    { key: 'customer_first_name', label: "Customer's First Name" },
-    { key: 'customer_last_name', label: "Customer's Last Name" },
-    { key: 'address', label: 'Address' },
-    { key: 'channel', label: 'Channel' },
-    { key: 'product_name', label: 'Product' },
-    { key: 'has_internet', label: 'Internet', flag: true },
-    { key: 'has_tv', label: 'TV', flag: true },
-    { key: 'has_home_phone', label: 'Home Phone', flag: true },
-    { key: 'internet_rate', label: 'Internet Rate', money: true },
-    { key: 'tv_rate', label: 'TV Rate', money: true },
-    { key: 'hp_rate', label: 'HP Rate', money: true },
-    { key: 'bundle_bonus', label: 'Bundle Bonus', money: true },
-    { key: 'spiff', label: 'Spiff', money: true },
-    { key: 'other_total', label: 'Other', money: true },
-    { key: 'line_total', label: 'Total', money: true, required: true },
+    { key: 'sale_date', group: 'sale', label: 'Sale Date', required: true },
+    { key: 'rep_external_code', group: 'rep', label: 'Agent ID', required: true },
+    { key: 'rep_name', group: 'rep', label: 'Agent Name' },
+    { key: 'customer_first_name', group: 'customer', label: "Customer's First Name" },
+    { key: 'customer_last_name', group: 'customer', label: "Customer's Last Name" },
+    { key: 'address', group: 'customer', label: 'Address' },
+    { key: 'channel', group: 'partner', label: 'Channel' },
+    { key: 'product_name', group: 'sale', label: 'Product' },
+    { key: 'has_internet', group: 'sale', label: 'Internet', flag: true },
+    { key: 'has_tv', group: 'sale', label: 'TV', flag: true },
+    { key: 'has_home_phone', group: 'sale', label: 'Home Phone', flag: true },
+    { key: 'internet_rate', group: 'money', label: 'Internet Rate', money: true },
+    { key: 'tv_rate', group: 'money', label: 'TV Rate', money: true },
+    { key: 'hp_rate', group: 'money', label: 'HP Rate', money: true },
+    { key: 'bundle_bonus', group: 'money', label: 'Bundle Bonus', money: true },
+    { key: 'spiff', group: 'money', label: 'Spiff', money: true },
+    { key: 'other_total', group: 'money', label: 'Other', money: true },
+    { key: 'line_total', group: 'money', label: 'Total', money: true, required: true },
   ],
 };
 
@@ -112,37 +125,40 @@ const SALES: ReportDefinition = {
   // keys are what a saved layout names; the browser maps each to its column. Address and phone are here
   // so a layout can move them to the front (team request 2026-12-27).
   fields: [
-    { key: 'sale_code', label: 'Sale ID', required: true },
-    { key: 'sale_date', label: 'Sale date', required: true },
-    { key: 'pc_id', label: 'PC ID' },
-    { key: 'rep_external_code', label: 'Agent ID' },
-    { key: 'rep_name', label: 'Agent Name' },
-    { key: 'customer_name', label: 'Customer' },
-    { key: 'client_code', label: 'Client' },
-    { key: 'client_name', label: 'Client name' },
-    { key: 'product_name', label: 'Product' },
-    { key: 'has_internet', label: 'Internet' },
-    { key: 'has_tv', label: 'TV' },
-    { key: 'has_home_phone', label: 'Home Phone' },
-    { key: 'internet_rate', label: 'Internet rate', money: true },
-    { key: 'tv_rate', label: 'TV rate', money: true },
-    { key: 'hp_rate', label: 'HP rate', money: true },
-    { key: 'other_total', label: 'Other', money: true },
-    { key: 'total', label: 'Total', money: true },
-    { key: 'incentive', label: 'Incentive', money: true },
-    { key: 'rate_basis', label: 'Rate basis' },
-    { key: 'sale_type', label: 'Sale type' },
-    { key: 'is_greenfield', label: 'Greenfield' },
-    { key: 'status', label: 'Status' },
-    { key: 'pay_period', label: 'Pay period' },
-    { key: 'validated_on', label: 'Validated on' },
-    { key: 'mpu_id', label: 'MPU ID' },
-    { key: 'street', label: 'Street' },
-    { key: 'city', label: 'City' },
-    { key: 'province', label: 'Province' },
-    { key: 'postal_code', label: 'Postal code' },
-    { key: 'customer_phone', label: 'Phone' },
-    { key: 'gps', label: 'GPS location' },
+    { key: 'sale_code', group: 'sale', label: 'Sale ID', required: true },
+    { key: 'sale_date', group: 'sale', label: 'Sale date', required: true },
+    { key: 'pc_id', group: 'sale', label: 'PC ID' },
+    { key: 'rep_external_code', group: 'rep', label: 'Agent ID' },
+    { key: 'rep_name', group: 'rep', label: 'Agent Name' },
+    { key: 'customer_name', group: 'customer', label: 'Customer' },
+    { key: 'client_code', group: 'partner', label: 'Client' },
+    { key: 'client_name', group: 'partner', label: 'Client name' },
+    { key: 'product_name', group: 'sale', label: 'Product' },
+    { key: 'has_internet', group: 'sale', label: 'Internet' },
+    { key: 'has_tv', group: 'sale', label: 'TV' },
+    { key: 'has_home_phone', group: 'sale', label: 'Home Phone' },
+    { key: 'internet_rate', group: 'money', label: 'Internet rate', money: true },
+    { key: 'tv_rate', group: 'money', label: 'TV rate', money: true },
+    { key: 'hp_rate', group: 'money', label: 'HP rate', money: true },
+    { key: 'other_total', group: 'money', label: 'Other', money: true },
+    { key: 'total', group: 'money', label: 'Total', money: true },
+    { key: 'incentive', group: 'money', label: 'Incentive', money: true },
+    { key: 'rate_basis', group: 'money', label: 'Rate basis' },
+    { key: 'sale_type', group: 'sale', label: 'Sale type' },
+    { key: 'is_greenfield', group: 'sale', label: 'Greenfield' },
+    { key: 'status', group: 'sale', label: 'Status' },
+    { key: 'pay_period', group: 'sale', label: 'Pay period' },
+    { key: 'validated_on', group: 'sale', label: 'Validated on' },
+    { key: 'mpu_id', group: 'customer', label: 'MPU ID' },
+    // One full-address cell by default; its parts are offered right under it, to add split. 2026-12-28
+    { key: 'address', group: 'customer', label: 'Address' },
+    { key: 'street', group: 'customer', label: 'Street', notInDefault: true },
+    { key: 'city', group: 'customer', label: 'City', notInDefault: true },
+    { key: 'province', group: 'customer', label: 'Province', notInDefault: true },
+    { key: 'postal_code', group: 'customer', label: 'Postal code', notInDefault: true },
+    { key: 'customer_phone', group: 'customer', label: 'Phone' },
+    { key: 'customer_email', group: 'customer', label: 'Email' },
+    { key: 'gps', group: 'customer', label: 'GPS location' },
   ],
 };
 
@@ -150,16 +166,16 @@ const EXPENSES: ReportDefinition = {
   label: 'Expense export',
   hasFormulaStrip: false,
   fields: [
-    { key: 'expense_date', label: 'Date', required: true },
-    { key: 'rep_name', label: 'Rep' },
-    { key: 'category', label: 'Category', required: true },
-    { key: 'description', label: 'Description' },
-    { key: 'client_code', label: 'Client' },
-    { key: 'currency', label: 'Currency' },
-    { key: 'amount', label: 'Amount', money: true, required: true },
-    { key: 'amount_cad', label: 'Amount (CAD)', money: true },
-    { key: 'status', label: 'Status' },
-    { key: 'is_personal', label: 'Personal' },
+    { key: 'expense_date', group: 'expense', label: 'Date', required: true },
+    { key: 'rep_name', group: 'rep', label: 'Rep' },
+    { key: 'category', group: 'expense', label: 'Category', required: true },
+    { key: 'description', group: 'expense', label: 'Description' },
+    { key: 'client_code', group: 'partner', label: 'Client' },
+    { key: 'currency', group: 'money', label: 'Currency' },
+    { key: 'amount', group: 'money', label: 'Amount', money: true, required: true },
+    { key: 'amount_cad', group: 'money', label: 'Amount (CAD)', money: true },
+    { key: 'status', group: 'expense', label: 'Status' },
+    { key: 'is_personal', group: 'expense', label: 'Personal' },
   ],
 };
 
@@ -245,9 +261,11 @@ export function validateLayout(reportType: ReportType, columns: LayoutColumn[]):
   return errors;
 }
 
-/** The built-in default layout for a report — every field, in registry order. */
+/** The built-in default layout for a report: every field not marked `notInDefault`, in registry order. */
 export function defaultLayout(reportType: ReportType): LayoutColumn[] {
-  return EXPORT_REGISTRY[reportType].fields.map((f) => ({ field: f.key, header: f.label }));
+  return EXPORT_REGISTRY[reportType].fields
+    .filter((f) => !f.notInDefault)
+    .map((f) => ({ field: f.key, header: f.label }));
 }
 
 /**
@@ -266,6 +284,10 @@ export function sampleRow(reportType: ReportType): Record<string, string> {
     customer_first_name: 'Tim',
     customer_last_name: 'Brown',
     address: '12 Main St, Winnipeg, MB, R3C 1A1',
+    street: '12 Main St',
+    city: 'Winnipeg',
+    province: 'MB',
+    postal_code: 'R3C 1A1',
     channel: 'VF',
     client_code: 'VF',
     client_name: 'Valley Fiber',

@@ -914,6 +914,11 @@ model ExportLayout {
   created_by  String   @db.Uuid
   creator     User     @relation("ExportLayoutCreatedBy", fields: [created_by], references: [id])
   created_at  DateTime @default(now())
+  /// Deleted by an admin (2026-12-28): hidden from the list and never chosen again, but KEPT so a statement
+  /// issued with it still renders exactly as issued (#2).
+  deleted_at  DateTime?
+  /// Set on an older version when an edit saved a new one (2026-12-28): hidden from the list, kept for #2.
+  replaced_by_id String? @db.Uuid
 
   issued_statements ClientStatement[]
 
@@ -964,8 +969,12 @@ model Sale {
   city                  String
   province_state        String
   postal_code           String
-  /// Customer contact phone, optional (App Review Feedback 2026-11-28). Free text, kept as written.
+  /// Customer contact phone (App Review Feedback 2026-11-28). Free text, kept as written. Required on a sale
+  /// entered by hand since 2026-12-28 (app rule); null on older and imported sales. Admins only.
   customer_phone        String?
+  /// Customer email (2026-12-28). Required on a sale entered by hand (app rule); null on older and imported
+  /// sales. Admins only, like the phone.
+  customer_email        String?
   /// The customer's GPS location, optional and typed as given (team request 2026-12-27). Free text, so a
   /// sale made over the phone can carry whatever the customer shares (coordinates, a map link). No logic.
   gps_location          String?
